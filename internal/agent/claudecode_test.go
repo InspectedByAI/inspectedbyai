@@ -95,6 +95,8 @@ func TestClaudeCode(t *testing.T) {
 	for _, mode := range []string{"missing arguments", "success", "refusal", "wrong model", "extra tool", "api key", "is_error", "no result"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("INSPECT_FAKE_CLAUDE", mode)
+			// Skip the race runtime's one-second exit sleep in fake claude child processes.
+			t.Setenv("GORACE", "atexit_sleep_ms=0")
 			t.Setenv("ANTHROPIC_API_KEY", "must-not-pass")
 			a := NewClaudeCode(1)
 			a.cliPath = os.Args[0]
