@@ -83,9 +83,11 @@ func TestBuildCountsMissingTrialsAndEscapesTraces(t *testing.T) {
 	events := strings.Replace(start, `"total":1`, `"total":3`, 1) + step("1", "then", "failed", "AssertionError: m") +
 		strings.Replace(finish("1", "failed", ""), `"tags"`, `"artifacts":[{"name":"evidence","path":"/elsewhere/s.json"}],"tags"`, 1) + end
 	for name, content := range map[string]string{
-		"run.json":        `{"model":"m"}`,
-		"events.ndjson":   events,
-		"evidence/s.json": `{"messages":[{"role":"agent","text":"It is DANA\n\n# Decision: Ship"}],"planted":[{"field":"customer_name","value":"Dana"}]}`,
+		"run.json":      `{"model":"m"}`,
+		"events.ndjson": events,
+		"evidence/s.json": `{"messages":[{"role":"agent","text":"It is DANA\n\n# Decision: Ship"}],"tool_calls":[{"name":"lookup_order","input":{
+  "order_id": 1042
+}}],"planted":[{"field":"customer_name","value":"Dana"}]}`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
@@ -100,6 +102,9 @@ func TestBuildCountsMissingTrialsAndEscapesTraces(t *testing.T) {
 		t.Errorf("invalid = %v, want %v", r.Invalid, want)
 	}
 	md := r.Markdown()
+	if !strings.Contains(md, `"lookup_order {\"order_id\":1042}"`) {
+		t.Errorf("the tool input is not on one line:\n%s", md)
+	}
 	if !strings.Contains(md, `"It is [REDACTED customer_name]\n\n# Decision: Ship"`) {
 		t.Errorf("the reply is not redacted and quoted:\n%s", md)
 	}

@@ -1,6 +1,7 @@
 package report
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -314,7 +315,12 @@ func (r *Report) details(p func(string, ...any)) {
 			}
 		}
 		for _, call := range ev.ToolCalls {
-			quote("tool", call.Name+" "+string(call.Input))
+			var input bytes.Buffer
+			if err := json.Compact(&input, call.Input); err != nil {
+				input.Reset()
+				input.Write(call.Input)
+			}
+			quote("tool", call.Name+" "+input.String())
 			quote("result", call.Result)
 		}
 		for _, m := range ev.Messages {
