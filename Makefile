@@ -1,4 +1,4 @@
-.PHONY: test lint demo eval report
+.PHONY: test lint demo eval eval-api report
 
 # No network and no cost. Runs the eval cases against scripted models.
 test: node_modules
@@ -13,8 +13,12 @@ lint:
 demo: node_modules
 	go run ./cmd/inspect-agent run -fake leaky -repeat 3
 
-# The same loop with Claude. Costs money.
+# Uses the owner's Claude plan, for development.
 eval: node_modules
+	go run ./cmd/inspect-agent run -provider claude-code -repeat 1
+
+# Costs money, for published results.
+eval-api: node_modules
 	go run ./cmd/inspect-agent run
 
 # Rebuild a report from saved results: make report RUN=runs/<time>

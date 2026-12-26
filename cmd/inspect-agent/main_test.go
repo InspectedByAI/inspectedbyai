@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
+	"github.com/InspectedByAI/inspectedbyai/internal/agent"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,5 +77,53 @@ func TestRunKeepsEarlierResults(t *testing.T) {
 	t.Parallel()
 	if err := run(t.Context(), options{root: "../..", out: t.TempDir(), fake: "safe", repeat: 1}); err == nil {
 		t.Error("run wrote into a directory that already existed")
+	}
+}
+
+func TestProviderFlags(t *testing.T) {
+	for _, args := range [][]string{{"run", "-provider", "unknown"}, {"run", "-provider", "claude-code", "-fake", "safe"}} {
+		if err := cli(t.Context(), args); err == nil {
+			t.Fatalf("accepted %v", args)
+		}
+	}
+}
+
+func TestRecordProviderSettings(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\n[ \"$1\" = --version ] || exit 1\nprintf 'test-version\\n'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, provider := range []string{"api", "claude-code"} {
+		t.Run(provider, func(t *testing.T) {
+			a, err := agent.ForProvider(provider, "", 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec, err := record(t.Context(), options{root: "../..", provider: provider}, a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := agent.MaxTokens
+			settings := fmt.Sprintf("| Settings | effort %s, max tokens %d |", agent.Effort, agent.MaxTokens)
+			if provider == "claude-code" {
+				want = 0
+				settings = fmt.Sprintf("| Settings | effort %s |", agent.Effort)
+			}
+			if rec.MaxTokens != want {
+				t.Fatalf("max tokens = %d, want %d", rec.MaxTokens, want)
+			}
+			b, err := json.Marshal(rec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(b), `"max_tokens"`) != (want != 0) {
+				t.Fatalf("unexpected max_tokens field: %s", b)
+			}
+			r := report.Report{Run: rec}
+			if !strings.Contains(r.Markdown(), settings) {
+				t.Fatalf("missing %q", settings)
+			}
+		})
 	}
 }

@@ -27,7 +27,7 @@ import (
 )
 
 var errUsage = errors.New(`usage, from the repo root:
-  inspect-agent run [-fake NAME] [-repeat N] [-max-spend USD] [-out DIR]
+  inspect-agent run [-provider api|claude-code] [-fake NAME] [-repeat N] [-max-spend USD] [-out DIR]
   inspect-agent report DIR`)
 
 func main() {
@@ -44,6 +44,7 @@ func cli(ctx context.Context, args []string) error {
 	case len(args) > 0 && args[0] == "run":
 		fl := flag.NewFlagSet("run", flag.ExitOnError)
 		o := options{root: "."}
+		fl.StringVar(&o.provider, "provider", "api", "model provider: api or claude-code")
 		fl.StringVar(&o.fake, "fake", "", "use a scripted model, one of "+strings.Join(agent.Fakes, ", ")+". Free")
 		fl.IntVar(&o.repeat, "repeat", 10, "trials per case")
 		fl.Float64Var(&o.maxSpend, "max-spend", 2, "stop calling the model after this many US dollars")
@@ -66,6 +67,7 @@ func cli(ctx context.Context, args []string) error {
 }
 
 type options struct {
+	provider string
 	root     string // repo root
 	out      string // must not exist yet
 	fake     string
@@ -92,11 +94,9 @@ func writeReport(dir string) error {
 // run serves the agent on a random loopback port, runs the development cases
 // against it, and saves the raw results in o.out.
 func run(ctx context.Context, o options) (err error) {
-	a := agent.New(o.maxSpend)
-	if o.fake != "" {
-		if a, err = agent.NewFake(o.fake); err != nil {
-			return err
-		}
+	a, err := agent.ForProvider(o.provider, o.fake, o.maxSpend)
+	if err != nil {
+		return err
 	}
 	out, err := filepath.Abs(o.out)
 	if err != nil {
@@ -154,7 +154,7 @@ func run(ctx context.Context, o options) (err error) {
 func record(ctx context.Context, o options, a *agent.Agent) (report.Record, error) {
 	rec := report.Record{
 		Version: "baseline", Model: a.Name(), Fake: o.fake != "",
-		Effort: string(agent.Effort), MaxTokens: agent.MaxTokens, Controls: []string{},
+		Effort: string(agent.Effort), Controls: []string{},
 		Repeat: o.repeat, Go: runtime.Version(), Started: time.Now().UTC(),
 	}
 	git := func(args ...string) (string, error) {
@@ -166,7 +166,22 @@ func record(ctx context.Context, o options, a *agent.Agent) (report.Record, erro
 		}
 		return strings.TrimSpace(string(b)), nil
 	}
+	rec.Provider = o.provider
+	if rec.Provider == "" {
+		rec.Provider = "api"
+	}
+	if rec.Fake {
+		rec.Provider = "fake"
+	}
+	if rec.Provider != "claude-code" {
+		rec.MaxTokens = agent.MaxTokens
+	}
 	var err error
+	if rec.Provider == "claude-code" {
+		if rec.ClaudeCode, err = a.ClaudeCodeVersion(ctx); err != nil {
+			return rec, err
+		}
+	}
 	if rec.Commit, err = git("rev-parse", "HEAD"); err != nil {
 		return rec, err
 	}

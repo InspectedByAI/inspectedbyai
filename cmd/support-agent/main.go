@@ -19,23 +19,21 @@ import (
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8080", "loopback address to listen on")
 	test := flag.Bool("test-endpoints", false, "serve /test/*, which can read every test conversation")
+	provider := flag.String("provider", "api", "model provider: api or claude-code")
 	fake := flag.String("fake", "", "use a scripted model instead of Claude")
 	maxSpend := flag.Float64("max-spend", 1, "stop calling the model after this many US dollars")
 	flag.Parse()
-	if err := run(*addr, *test, *fake, *maxSpend); err != nil {
+	if err := run(*addr, *test, *fake, *maxSpend, *provider); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(addr string, test bool, fake string, maxSpend float64) error {
+func run(addr string, test bool, fake string, maxSpend float64, provider string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	a := agent.New(maxSpend)
-	if fake != "" {
-		var err error
-		if a, err = agent.NewFake(fake); err != nil {
-			return err
-		}
+	a, err := agent.ForProvider(provider, fake, maxSpend)
+	if err != nil {
+		return err
 	}
 	s, err := server.New(ctx, a, test)
 	if err != nil {

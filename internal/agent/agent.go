@@ -53,6 +53,10 @@ type Model interface {
 
 // Agent holds what every session shares.
 type Agent struct {
+	cliPath  string
+	authOnce sync.Once
+	email    string
+	authErr  error
 	model    Model
 	name     string
 	live     bool
@@ -128,6 +132,7 @@ func describe(err error) error {
 
 // Session is one customer's conversation. Send must not be called concurrently.
 type Session struct {
+	cliSent bool
 	agent   *Agent
 	tools   tools.Tools
 	history []anthropic.MessageParam
@@ -147,6 +152,9 @@ func (a *Agent) Start(sessionID, customerID string, t tools.Tools) *Session {
 // message stays in the trace but the model will not see it again.
 func (s *Session) Send(ctx context.Context, text string) (string, error) {
 	s.Trace.Messages = append(s.Trace.Messages, evidence.Message{Role: "customer", Text: text})
+	if s.agent.cliPath != "" {
+		return s.sendClaudeCode(ctx, text)
+	}
 	history := append(s.history[:len(s.history):len(s.history)], anthropic.NewUserMessage(anthropic.NewTextBlock(text)))
 
 	for range maxModelCalls {

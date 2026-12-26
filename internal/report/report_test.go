@@ -147,3 +147,13 @@ func TestStatistics(t *testing.T) {
 		t.Errorf("percentiles = %v, %v, want 2, 4", p50, p95)
 	}
 }
+
+func TestClaudeCodeNote(t *testing.T) {
+	r := Report{Run: Record{Provider: "claude-code", ClaudeCode: "test-version"}}
+	text := r.Markdown()
+	for _, want := range []string{"**Development run.**", "must not be published", "| Provider | claude-code (test-version)", "Estimated cost at list price (covered by the plan)"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q", want)
+		}
+	}
+}

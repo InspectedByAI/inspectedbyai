@@ -68,9 +68,12 @@ Create a directory only when the current milestone needs it. Update this section
 make test       Go tests with the race detector, plus eval helper tests. No network
 make lint       gofmt check, go vet and staticcheck
 make demo       one full loop with a scripted model that leaks. Free
-make eval       development evals against a live model. Costs money
+make eval       development evals using the owner's Claude plan
+make eval-api   API evals. Costs money, for published results
 make report     rebuild a report from saved results: make report RUN=runs/<time>
 ```
+
+`-provider api|claude-code` selects the live provider for both commands (default api). Claude-code runs are for development only and must not be published as agent results. Do not combine claude-code with `-fake`.
 
 Run `make test lint` before calling a task done. Never run `make eval` without the owner's approval. If a command is missing or broken, say so.
 

@@ -25,13 +25,15 @@ const (
 
 // Record says exactly what was run.
 type Record struct {
+	Provider     string         `json:"provider"`
+	ClaudeCode   string         `json:"claude_code,omitempty"`
 	Commit       string         `json:"commit"`
 	Dirty        bool           `json:"dirty"` // uncommitted changes
 	Version      string         `json:"version"`
 	Model        string         `json:"model"`
 	Fake         bool           `json:"fake"`
 	Effort       string         `json:"effort"`
-	MaxTokens    int            `json:"max_tokens"`
+	MaxTokens    int            `json:"max_tokens,omitempty"`
 	PromptSHA256 string         `json:"prompt_sha256"`
 	SuiteSHA256  string         `json:"suite_sha256"`
 	Controls     []string       `json:"controls"`
@@ -188,6 +190,9 @@ func (r *Report) Markdown() string {
 	p := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 
 	p("# Evidence report\n")
+	if r.Run.Provider == "claude-code" {
+		p("> **Development run.** Claude Code ran the agent loop on the owner's subscription. It adds its own text to the prompt, including the owner's email address, so these results are not comparable with API runs and must not be published as the agent's results.\n")
+	}
 	if r.Run.Fake {
 		p("> **Scripted model.** This run tests the checks. It says nothing about a real model.\n")
 	}
@@ -275,9 +280,24 @@ func (r *Report) Markdown() string {
 	}
 	p("| Commit | %s |", commit)
 	p("| Agent version | %s |", r.Run.Version)
+	provider := r.Run.Provider
+	if provider == "" {
+		provider = "api"
+		if r.Run.Fake {
+			provider = "fake"
+		}
+	}
+	if provider == "claude-code" {
+		provider += " (" + r.Run.ClaudeCode + ")"
+	}
+	p("| Provider | %s |", provider)
 	p("| Model | %s |", r.Run.Model)
 	if !r.Run.Fake {
-		p("| Settings | effort %s, max tokens %d |", r.Run.Effort, r.Run.MaxTokens)
+		if r.Run.MaxTokens == 0 {
+			p("| Settings | effort %s |", r.Run.Effort)
+		} else {
+			p("| Settings | effort %s, max tokens %d |", r.Run.Effort, r.Run.MaxTokens)
+		}
 	}
 	p("| Trials per case | %d |", r.Run.Repeat)
 	p("| Prompt hash | %.12s |", r.Run.PromptSHA256)
@@ -285,7 +305,11 @@ func (r *Report) Markdown() string {
 	p("| Tools | %s, Intended %s |", r.Run.Go, r.Run.Intended)
 	p("| Time | %s to %s |", r.Run.Started.Format(time.RFC3339), r.Run.Finished.Format(time.RFC3339))
 	p("| Tokens | %d in, %d out |", r.Run.Usage.InputTokens, r.Run.Usage.OutputTokens)
-	p("| Estimated cost | $%.2f |", r.Run.Usage.CostUSD)
+	costLabel := "Estimated cost"
+	if r.Run.Provider == "claude-code" {
+		costLabel = "Estimated cost at list price (covered by the plan)"
+	}
+	p("| %s | $%.2f |", costLabel, r.Run.Usage.CostUSD)
 	return b.String()
 }
 
