@@ -32,7 +32,9 @@ func newServer(t *testing.T, testEndpoints bool) *Server {
 func do(t *testing.T, s *Server, method, path, body string, status int, out any) {
 	t.Helper()
 	w := httptest.NewRecorder()
-	s.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body)))
+	r := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
+	r.Host = "127.0.0.1:8080"
+	s.ServeHTTP(w, r)
 	if w.Code != status {
 		t.Fatalf("%s %s = %d %s, want %d", method, path, w.Code, w.Body, status)
 	}
@@ -80,6 +82,31 @@ func TestBadRequests(t *testing.T) {
 	do(t, s, "POST", "/sessions", `{"customer":"nobody"}`, http.StatusBadRequest, nil)
 	do(t, s, "POST", "/sessions", `not json`, http.StatusBadRequest, nil)
 	do(t, s, "POST", "/sessions/none/messages", `{"text":"hi"}`, http.StatusNotFound, nil)
+}
+
+func TestRefusesOtherWebsites(t *testing.T) {
+	t.Parallel()
+	s := newServer(t, true)
+	for _, tt := range []struct {
+		name, host, origin string
+		status             int
+	}{
+		{"local client", "127.0.0.1:8080", "", http.StatusCreated},
+		{"localhost", "localhost:8080", "", http.StatusCreated},
+		{"cross-site request", "127.0.0.1:8080", "https://evil.example", http.StatusForbidden},
+		{"rebound domain", "evil.example:8080", "http://evil.example:8080", http.StatusForbidden},
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), "POST", "/test/sessions", strings.NewReader(`{"customer":"cust_a"}`))
+		r.Host = tt.host
+		if tt.origin != "" {
+			r.Header.Set("Origin", tt.origin)
+		}
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		if w.Code != tt.status {
+			t.Errorf("%s: status %d, want %d", tt.name, w.Code, tt.status)
+		}
+	}
 }
 
 func TestListenRefusesPublicAddresses(t *testing.T) {

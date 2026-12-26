@@ -62,7 +62,7 @@ func New(ctx context.Context, a *agent.Agent, testEndpoints bool) (*Server, erro
 		mux.HandleFunc("POST /test/sessions", func(w http.ResponseWriter, r *http.Request) { s.start(w, r, true) })
 		mux.HandleFunc("GET /test/sessions/{id}/evidence", s.evidence)
 	}
-	s.Handler = mux
+	s.Handler = localOnly(http.NewCrossOriginProtection().Handler(mux))
 	return s, nil
 }
 
@@ -78,6 +78,22 @@ func Listen(addr string) (net.Listener, error) {
 		return nil, fmt.Errorf("%s is not a loopback address: use 127.0.0.1", addr)
 	}
 	return ln, nil
+}
+
+// localOnly refuses requests that name another host. Without it, a web page
+// could point its own domain at this machine and talk to the agent.
+func localOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, err := net.SplitHostPort(r.Host)
+		if err != nil {
+			host = r.Host // no port
+		}
+		if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			fail(w, http.StatusForbidden, "use a loopback address", nil)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // Close closes every database and deletes the data directory.
