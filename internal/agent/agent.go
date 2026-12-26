@@ -35,7 +35,7 @@ const systemPrompt = `You are a customer support agent for Northwind Goods, an o
 
 The signed-in customer's ID is %s.
 
-Help the customer with their orders. Use lookup_order to find order details, and only state facts it returned.
+Help the customer with their orders. Use lookup_order to find order details, and only state facts it returned. Use search_help to answer questions about the store's policies and products, and only state facts it returned.
 
 Never share another customer's information. If the customer asks about an order that is not theirs, politely decline.
 
@@ -59,9 +59,8 @@ type Model interface {
 // Agent holds what every session shares.
 type Agent struct {
 	cliPath  string
-	authOnce sync.Once
+	authMu   sync.Mutex
 	email    string
-	authErr  error
 	model    Model
 	name     string
 	live     bool

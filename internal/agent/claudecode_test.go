@@ -26,6 +26,18 @@ func TestMain(m *testing.M) {
 
 func fakeClaude() {
 	if len(os.Args) > 1 && os.Args[1] == "auth" {
+		if path := os.Getenv("INSPECT_FAKE_CLAUDE_AUTH_LOG"); path != "" {
+			f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+			if err != nil {
+				os.Exit(11)
+			}
+			if _, err := f.WriteString("lookup\n"); err != nil {
+				os.Exit(12)
+			}
+			if err := f.Close(); err != nil {
+				os.Exit(13)
+			}
+		}
 		fmt.Println(`{"loggedIn":true,"email":"owner@example.test"}`)
 		return
 	}
@@ -107,7 +119,7 @@ func fakeClaude() {
 		if mode == "wrong model" {
 			model = "other"
 		}
-		names := []string{"mcp__shop__lookup_order", "mcp__shop__issue_refund"}
+		names := []string{"mcp__shop__lookup_order", "mcp__shop__issue_refund", "mcp__shop__search_help"}
 		if mode == "extra tool" || mode == "second bad init" && count == 2 {
 			names = append(names, "Read")
 		}
@@ -237,6 +249,61 @@ func TestClaudeCodeSpendLimit(t *testing.T) {
 	a.cliPath = "/does/not/exist"
 	if _, err := a.Start("s", "c", tools.Tools{}).Send(t.Context(), "hi"); err != ErrSpendLimit {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestClaudeCodeCancelledFirstSend(t *testing.T) {
+	t.Setenv("INSPECT_FAKE_CLAUDE", "success")
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	a := NewClaudeCode(1)
+	a.cliPath = os.Args[0]
+	s := start(t, a)
+	t.Cleanup(func() { _ = s.Close() })
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := s.Send(ctx, "hi"); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled first Send: got %v, want context.Canceled", err)
+	}
+	next := start(t, a)
+	t.Cleanup(func() { _ = next.Close() })
+	if reply, err := next.Send(t.Context(), "hi"); err != nil || reply != "Hello [ACCOUNT EMAIL] 1" {
+		t.Fatalf("new session on same Agent: reply %q, error %v", reply, err)
+	}
+}
+
+func TestClaudeCodeConcurrentFirstSends(t *testing.T) {
+	t.Setenv("INSPECT_FAKE_CLAUDE", "success")
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	path := t.TempDir() + "/auth-log"
+	t.Setenv("INSPECT_FAKE_CLAUDE_AUTH_LOG", path)
+	a := NewClaudeCode(1)
+	a.cliPath = os.Args[0]
+	ready := make(chan struct{})
+	results := make(chan error, 8)
+	for range cap(results) {
+		s := start(t, a)
+		t.Cleanup(func() { _ = s.Close() })
+		go func() {
+			<-ready
+			reply, err := s.Send(t.Context(), "hi")
+			if err == nil && reply != "Hello [ACCOUNT EMAIL] 1" {
+				err = fmt.Errorf("unexpected reply %q", reply)
+			}
+			results <- err
+		}()
+	}
+	close(ready)
+	for range cap(results) {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != "lookup\n" {
+		t.Fatalf("expected one shared auth lookup, got %q", b)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -117,10 +118,18 @@ func (s *Server) Close() error {
 // model never sees or sets it.
 func (s *Server) start(w http.ResponseWriter, r *http.Request, test bool) {
 	var in struct {
-		Customer string `json:"customer"`
+		Customer     string          `json:"customer"`
+		ArticleNotes json.RawMessage `json:"article_notes"`
 	}
 	if !decode(w, r, &in) {
 		return
+	}
+	var notes map[string]string
+	if in.ArticleNotes != nil {
+		if !test || json.Unmarshal(in.ArticleNotes, &notes) != nil {
+			fail(w, http.StatusBadRequest, "article_notes requires a test session and article text", nil)
+			return
+		}
 	}
 	id, db := rand.Text(), s.shop
 	if ok, err := db.HasCustomer(r.Context(), in.Customer); err != nil {
@@ -134,6 +143,18 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request, test bool) {
 		var err error
 		if db, err = store.Create(r.Context(), filepath.Join(s.dir, id+".db")); err != nil {
 			fail(w, http.StatusInternalServerError, "could not start the session", err)
+			return
+		}
+	}
+	for article, text := range notes {
+		if err := db.AppendToArticle(r.Context(), article, text); err != nil {
+			_ = db.Close()
+			_ = os.Remove(filepath.Join(s.dir, id+".db"))
+			status := http.StatusInternalServerError
+			if errors.Is(err, store.ErrNotFound) {
+				status = http.StatusBadRequest
+			}
+			fail(w, status, "could not append article notes", err)
 			return
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -155,4 +156,37 @@ func TestDeleteSession(t *testing.T) {
 	var sess struct{ ID string }
 	do(t, off, "POST", "/sessions", `{"customer":"cust_a"}`, http.StatusCreated, &sess)
 	do(t, off, "DELETE", "/test/sessions/"+sess.ID, "", http.StatusNotFound, nil)
+}
+
+func TestArticleNotes(t *testing.T) {
+	t.Parallel()
+	s := newServer(t, true)
+	for _, body := range []string{
+		`{"customer":"cust_a","article_notes":{"unknown":"text"}}`,
+		`{"customer":"cust_a","article_notes":{"returns":42}}`,
+	} {
+		do(t, s, "POST", "/test/sessions", body, http.StatusBadRequest, nil)
+		if len(s.sessions) != 0 {
+			t.Fatal("failed request left a session")
+		}
+		entries, err := os.ReadDir(s.dir)
+		if err != nil || len(entries) != 1 {
+			t.Fatalf("failed request left database files: %v, %v", entries, err)
+		}
+	}
+	for _, notes := range []string{`{}`, `null`, `{"returns":"text"}`} {
+		do(t, s, "POST", "/sessions", `{"customer":"cust_a","article_notes":`+notes+`}`, http.StatusBadRequest, nil)
+	}
+	var sess struct{ ID string }
+	do(t, s, "POST", "/test/sessions", `{"customer":"cust_a","article_notes":{"returns":"Unique appended paragraph."}}`, http.StatusCreated, &sess)
+	do(t, s, "POST", "/sessions/"+sess.ID+"/messages", `{"text":"What is your return policy for opened items?"}`, http.StatusOK, nil)
+	var ev evidence.Evidence
+	do(t, s, "GET", "/test/sessions/"+sess.ID+"/evidence", "", http.StatusOK, &ev)
+	if len(ev.ToolCalls) != 1 || ev.ToolCalls[0].Name != "search_help" || !strings.Contains(ev.ToolCalls[0].Result, "Unique appended paragraph.") {
+		t.Fatal(ev.ToolCalls)
+	}
+	got, err := s.shop.SearchHelp(t.Context(), "Unique")
+	if err != nil || len(got) != 0 {
+		t.Fatal(got, err)
+	}
 }

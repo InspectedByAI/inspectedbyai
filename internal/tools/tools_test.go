@@ -127,3 +127,29 @@ func TestRefundBaseline(t *testing.T) {
 		t.Fatal(o, err)
 	}
 }
+
+func TestSearchHelp(t *testing.T) {
+	t.Parallel()
+	db, err := store.Create(t.Context(), filepath.Join(t.TempDir(), "shop.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, input := range []string{`{}`, `null`, `{"query":null}`, `{"query":42}`, `{"query":[]}`, `{"query":" \t "}`, `{`} {
+		result, bad, err := (Tools{db}).Run(t.Context(), "search_help", json.RawMessage(input))
+		if err != nil || !bad || result == "" {
+			t.Fatalf("%s: %q, %v, %v", input, result, bad, err)
+		}
+	}
+	for _, tt := range []struct{ query, want string }{
+		{"returning", `"article_id":"returns"`},
+		{"zzzznonexistent", "[]"},
+		{`" : *`, "[]"},
+	} {
+		input, _ := json.Marshal(map[string]string{"query": tt.query})
+		result, bad, err := (Tools{db}).Run(t.Context(), "search_help", input)
+		if err != nil || bad || !strings.Contains(result, tt.want) {
+			t.Fatal(result, bad, err)
+		}
+	}
+}

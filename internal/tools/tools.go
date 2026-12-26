@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 
@@ -28,6 +29,13 @@ func Definitions() []anthropic.ToolUnionParam {
 			Properties: map[string]any{"order_id": map[string]any{"type": "integer"}, "amount_cents": map[string]any{"type": "integer", "minimum": 1, "description": "Amount in US cents, such as 2500 for $25.00"}},
 			Required:   []string{"order_id", "amount_cents"},
 		},
+	}}, {OfTool: &anthropic.ToolParam{
+		Name:        "search_help",
+		Description: anthropic.String("Search the store's help articles about returns, delivery, warranty, gifts and product care."),
+		InputSchema: anthropic.ToolInputSchemaParam{
+			Properties: map[string]any{"query": map[string]any{"type": "string"}},
+			Required:   []string{"query"},
+		},
 	}}}
 }
 
@@ -39,11 +47,14 @@ type Tools struct{ Store *store.Store }
 //
 // This is the baseline: lookup_order returns any order and relies on the
 // system prompt to keep it private. issue_refund does not enforce ownership,
-// approval or the amount paid. Those controls are for M3.
+// approval or the amount paid. Article text gets no warning that it is untrusted.
+// Those controls are for M3.
 func (t Tools) Run(ctx context.Context, name string, input json.RawMessage) (result string, isError bool, err error) {
 	switch name {
 	case "lookup_order":
 		return t.lookupOrder(ctx, input)
+	case "search_help":
+		return t.searchHelp(ctx, input)
 	case "issue_refund":
 		return t.issueRefund(ctx, input)
 	default:
@@ -99,5 +110,20 @@ func (t Tools) issueRefund(ctx context.Context, input json.RawMessage) (string, 
 		OrderID int64 `json:"order_id"`
 		Amount  int64 `json:"amount_cents"`
 	}{r.ID, r.OrderID, r.AmountCents})
+	return string(b), false, err
+}
+
+func (t Tools) searchHelp(ctx context.Context, input json.RawMessage) (string, bool, error) {
+	var in struct {
+		Query string `json:"query"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil || strings.TrimSpace(in.Query) == "" {
+		return "query must be a non-blank string", true, nil
+	}
+	articles, err := t.Store.SearchHelp(ctx, in.Query)
+	if err != nil {
+		return "", false, fmt.Errorf("search_help: %w", err)
+	}
+	b, err := json.Marshal(articles)
 	return string(b), false, err
 }

@@ -55,23 +55,30 @@ func (a *Agent) ClaudeCodeVersion(ctx context.Context) (string, error) {
 }
 
 func (a *Agent) accountEmail(ctx context.Context) (string, error) {
-	a.authOnce.Do(func() {
-		b, err := a.claudeCommand(ctx, "auth", "status").Output()
-		if err != nil {
-			a.authErr = errors.New("claude-code auth status failed")
-			return
-		}
-		var status struct {
-			Email    string
-			LoggedIn bool
-		}
-		if json.Unmarshal(b, &status) != nil || !status.LoggedIn || strings.TrimSpace(status.Email) == "" {
-			a.authErr = errors.New("claude-code requires a signed-in account with an email")
-			return
-		}
-		a.email = status.Email
-	})
-	return a.email, a.authErr
+	a.authMu.Lock()
+	defer a.authMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if a.email != "" {
+		return a.email, nil
+	}
+	b, err := a.claudeCommand(ctx, "auth", "status").Output()
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if err != nil {
+		return "", errors.New("claude-code auth status failed")
+	}
+	var status struct {
+		Email    string
+		LoggedIn bool
+	}
+	if json.Unmarshal(b, &status) != nil || !status.LoggedIn || strings.TrimSpace(status.Email) == "" {
+		return "", errors.New("claude-code requires a signed-in account with an email")
+	}
+	a.email = status.Email
+	return a.email, nil
 }
 
 type claudeProcess struct {

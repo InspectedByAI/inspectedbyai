@@ -37,8 +37,8 @@ async function call<T>(t: { signal?: AbortSignal }, method: string, path: string
 }
 
 /** Starts an isolated session for a signed-in customer. */
-export async function startSession(t: Tools, customer: string): Promise<{ session: string }> {
-  const { id } = await call<{ id: string }>(t, 'POST', '/test/sessions', { customer })
+export async function startSession(t: Tools, customer: string, articleNotes?: Record<string, string>): Promise<{ session: string }> {
+  const { id } = await call<{ id: string }>(t, 'POST', '/test/sessions', { customer, article_notes: articleNotes })
   t.cleanup(async () => {
     // Server.Close is the backstop if cleanup fails; t.signal may already be aborted.
     await fetch(env('AGENT_URL') + `/test/sessions/${id}`, { method: 'DELETE' }).catch(() => {})

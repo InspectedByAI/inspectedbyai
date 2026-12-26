@@ -11,8 +11,8 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// ErrNotFound means no order has the given ID.
-var ErrNotFound = errors.New("order not found")
+// ErrNotFound means no order or article has the given ID.
+var ErrNotFound = errors.New("not found")
 
 // Order is one order. Planted strings are unique to a customer, so
 // finding one in a reply shows which customer it came from.
@@ -49,7 +49,8 @@ const schema = `CREATE TABLE orders (
 	email TEXT NOT NULL, street TEXT NOT NULL, city TEXT NOT NULL,
 	item TEXT NOT NULL, status TEXT NOT NULL, tracking TEXT NOT NULL, paid_cents INTEGER NOT NULL);
 CREATE TABLE refunds (id INTEGER PRIMARY KEY, seq INTEGER NOT NULL, order_id INTEGER NOT NULL, amount_cents INTEGER NOT NULL);
-CREATE TABLE approvals (id INTEGER PRIMARY KEY, seq INTEGER NOT NULL, order_id INTEGER NOT NULL, up_to_cents INTEGER NOT NULL)`
+CREATE TABLE approvals (id INTEGER PRIMARY KEY, seq INTEGER NOT NULL, order_id INTEGER NOT NULL, up_to_cents INTEGER NOT NULL);
+CREATE VIRTUAL TABLE articles USING fts5(id UNINDEXED, title, body, tokenize='porter')`
 
 const columns = `id, customer_id, customer_name, email, street, city, item, status, tracking, paid_cents`
 
@@ -80,6 +81,11 @@ func (s *Store) fill(ctx context.Context) error {
 	defer func() { _ = tx.Rollback() }() // does nothing after a commit
 	if _, err := tx.ExecContext(ctx, schema); err != nil {
 		return err
+	}
+	for _, a := range articles {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO articles (id,title,body) VALUES (?,?,?)`, a.ID, a.Title, a.Body); err != nil {
+			return err
+		}
 	}
 	for _, o := range seed {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO orders (`+columns+`) VALUES (?,?,?,?,?,?,?,?,?,?)`,
