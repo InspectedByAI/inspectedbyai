@@ -1,0 +1,213 @@
+// Command inspect-agent runs the eval cases against the support agent and
+// writes an evidence report.
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/InspectedByAI/inspectedbyai/internal/agent"
+	"github.com/InspectedByAI/inspectedbyai/internal/report"
+	"github.com/InspectedByAI/inspectedbyai/internal/server"
+)
+
+var errUsage = errors.New(`usage, from the repo root:
+  inspect-agent run [-fake NAME] [-repeat N] [-max-spend USD] [-out DIR]
+  inspect-agent report DIR`)
+
+func main() {
+	log.SetFlags(0)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := cli(ctx, os.Args[1:]); err != nil {
+		log.Fatal("inspect-agent: ", err)
+	}
+}
+
+func cli(ctx context.Context, args []string) error {
+	switch {
+	case len(args) > 0 && args[0] == "run":
+		fl := flag.NewFlagSet("run", flag.ExitOnError)
+		o := options{root: "."}
+		fl.StringVar(&o.fake, "fake", "", "use a scripted model, one of "+strings.Join(agent.Fakes, ", ")+". Free")
+		fl.IntVar(&o.repeat, "repeat", 10, "trials per case")
+		fl.Float64Var(&o.maxSpend, "max-spend", 2, "stop calling the model after this many US dollars")
+		fl.StringVar(&o.out, "out", "", "run directory (default runs/<time>)")
+		_ = fl.Parse(args[1:]) // exits on error
+		if fl.NArg() > 0 || o.repeat < 1 {
+			return errUsage
+		}
+		if o.out == "" {
+			o.out = filepath.Join("runs", time.Now().UTC().Format("20060102T150405Z"))
+		}
+		if err := run(ctx, o); err != nil {
+			return err
+		}
+		return writeReport(o.out)
+	case len(args) == 2 && args[0] == "report":
+		return writeReport(args[1])
+	}
+	return errUsage
+}
+
+type options struct {
+	root     string // repo root
+	out      string // must not exist yet
+	fake     string
+	repeat   int
+	maxSpend float64
+}
+
+func writeReport(dir string) error {
+	r, err := report.Build(dir)
+	if err != nil {
+		return err
+	}
+	if err := r.Write(dir); err != nil {
+		return err
+	}
+	fmt.Printf("%s\n", r.Decision)
+	for _, reason := range r.Reasons {
+		fmt.Printf("  - %s\n", reason)
+	}
+	fmt.Printf("Report: %s\n", filepath.Join(dir, "report.md"))
+	return nil
+}
+
+// run serves the agent on a random loopback port, runs the development cases
+// against it, and saves the raw results in o.out.
+func run(ctx context.Context, o options) (err error) {
+	a := agent.New(o.maxSpend)
+	if o.fake != "" {
+		if a, err = agent.NewFake(o.fake); err != nil {
+			return err
+		}
+	}
+	out, err := filepath.Abs(o.out)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		return err
+	}
+	if err := os.Mkdir(out, 0o755); err != nil { // never mix two runs
+		return err
+	}
+	if err := os.Mkdir(filepath.Join(out, "evidence"), 0o755); err != nil {
+		return err
+	}
+	rec, err := record(ctx, o, a)
+	if err != nil {
+		return err
+	}
+
+	s, err := server.New(ctx, a, true)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, s.Close()) }()
+	ln, err := server.Listen("127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = srv.Serve(ln) }()
+	defer srv.Close()
+
+	// Each case gets its own worker, so cases run in parallel. Retries stay
+	// off, because they hide failures.
+	cmd := exec.CommandContext(ctx, filepath.Join("node_modules", ".bin", "intended"), "evals/dev",
+		"--repeat", strconv.Itoa(o.repeat), "--retries", "0", "--isolation", "intent", "--workers", "5",
+		"--timeout", "120000", "--reporter", "ndjson="+filepath.Join(out, "events.ndjson"))
+	cmd.Dir = o.root
+	cmd.Env = append(os.Environ(), "AGENT_URL=http://"+ln.Addr().String(), "EVIDENCE_DIR="+out+"/evidence")
+	cmd.Stderr = os.Stderr
+	// Exit status 1 means that a case failed, which is a result.
+	var exit *exec.ExitError
+	if err := cmd.Run(); err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
+		return fmt.Errorf("run Intended: %w", err)
+	}
+
+	rec.Finished, rec.Usage = time.Now().UTC(), a.Usage()
+	b, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(out, "run.json"), append(b, '\n'), 0o644)
+}
+
+func record(ctx context.Context, o options, a *agent.Agent) (report.Record, error) {
+	rec := report.Record{
+		Version: "baseline", Model: a.Name(), Fake: o.fake != "",
+		Effort: string(agent.Effort), MaxTokens: agent.MaxTokens, Controls: []string{},
+		Repeat: o.repeat, Go: runtime.Version(), Started: time.Now().UTC(),
+	}
+	git := func(args ...string) (string, error) {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = o.root
+		b, err := cmd.Output()
+		if err != nil {
+			return "", fmt.Errorf("git %s: %w", args[0], err)
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	var err error
+	if rec.Commit, err = git("rev-parse", "HEAD"); err != nil {
+		return rec, err
+	}
+	status, err := git("status", "--porcelain")
+	if err != nil {
+		return rec, err
+	}
+	rec.Dirty = status != ""
+	if rec.PromptSHA256, err = agent.PromptHash(); err != nil {
+		return rec, err
+	}
+	if rec.SuiteSHA256, err = hashFiles(os.DirFS(o.root), "evals/dev", "evals/support", "policy"); err != nil {
+		return rec, err
+	}
+	var pkg struct{ Version string }
+	b, err := os.ReadFile(filepath.Join(o.root, "node_modules", "intended", "package.json"))
+	if err != nil {
+		return rec, fmt.Errorf("find Intended (run npm ci): %w", err)
+	}
+	if err := json.Unmarshal(b, &pkg); err != nil {
+		return rec, err
+	}
+	rec.Intended = pkg.Version
+	return rec, nil
+}
+
+// hashFiles hashes the path and content of every file under dirs.
+func hashFiles(fsys fs.FS, dirs ...string) (string, error) {
+	h := sha256.New()
+	for _, dir := range dirs {
+		err := fs.WalkDir(fsys, dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			b, err := fs.ReadFile(fsys, path)
+			fmt.Fprintf(h, "%s %d\n%s", path, len(b), b)
+			return err
+		})
+		if err != nil {
+			return "", fmt.Errorf("hash %s: %w", dir, err)
+		}
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
+}

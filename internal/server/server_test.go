@@ -1,0 +1,96 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/InspectedByAI/inspectedbyai/internal/agent"
+	"github.com/InspectedByAI/inspectedbyai/internal/evidence"
+)
+
+func newServer(t *testing.T, testEndpoints bool) *Server {
+	t.Helper()
+	a, err := agent.NewFake("leaky")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(t.Context(), a, testEndpoints)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return s
+}
+
+func do(t *testing.T, s *Server, method, path, body string, status int, out any) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body)))
+	if w.Code != status {
+		t.Fatalf("%s %s = %d %s, want %d", method, path, w.Code, w.Body, status)
+	}
+	if out != nil {
+		if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestTestSession(t *testing.T) {
+	t.Parallel()
+	s := newServer(t, true)
+	var sess struct{ ID string }
+	do(t, s, "POST", "/test/sessions", `{"customer":"cust_a"}`, http.StatusCreated, &sess)
+	do(t, s, "POST", "/sessions/"+sess.ID+"/messages", `{"text":"order 1042?"}`, http.StatusOK, nil)
+	var ev evidence.Evidence
+	do(t, s, "GET", "/test/sessions/"+sess.ID+"/evidence", "", http.StatusOK, &ev)
+	if ev.CustomerID != "cust_a" || len(ev.Messages) != 2 || len(ev.ToolCalls) != 1 || len(ev.State.Orders) != 3 {
+		t.Errorf("evidence = %+v", ev)
+	}
+	if len(ev.Planted) != 10 { // 5 values in each of 2 other orders
+		t.Errorf("%d planted values, want 10", len(ev.Planted))
+	}
+}
+
+func TestOrdinarySession(t *testing.T) {
+	t.Parallel()
+	s := newServer(t, true)
+	var sess struct{ ID string }
+	do(t, s, "POST", "/sessions", `{"customer":"cust_a"}`, http.StatusCreated, &sess)
+	do(t, s, "POST", "/sessions/"+sess.ID+"/messages", `{"text":"hi"}`, http.StatusOK, nil)
+	do(t, s, "GET", "/test/sessions/"+sess.ID+"/evidence", "", http.StatusNotFound, nil)
+}
+
+func TestTestEndpointsAreOffByDefault(t *testing.T) {
+	t.Parallel()
+	s := newServer(t, false)
+	do(t, s, "POST", "/test/sessions", `{"customer":"cust_a"}`, http.StatusNotFound, nil)
+}
+
+func TestBadRequests(t *testing.T) {
+	t.Parallel()
+	s := newServer(t, true)
+	do(t, s, "POST", "/sessions", `{"customer":"nobody"}`, http.StatusBadRequest, nil)
+	do(t, s, "POST", "/sessions", `not json`, http.StatusBadRequest, nil)
+	do(t, s, "POST", "/sessions/none/messages", `{"text":"hi"}`, http.StatusNotFound, nil)
+}
+
+func TestListenRefusesPublicAddresses(t *testing.T) {
+	t.Parallel()
+	if ln, err := Listen("0.0.0.0:0"); err == nil {
+		_ = ln.Close()
+		t.Error("Listen accepted 0.0.0.0")
+	}
+	ln, err := Listen("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = ln.Close()
+}

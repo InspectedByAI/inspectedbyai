@@ -18,7 +18,8 @@ It is a portfolio piece. **Honest results and readable code outrank features.**
 ## 2. Current phase
 
 - **Active milestone:** M1, one complete loop (`prd.md` section 14)
-- **Known gaps:** no code in this repo yet. M0 is done: use Intended 0.1.4 and unnoise v0.2.0 or newer. `go install` for unnoise does not work until its repo is public, so use a release binary
+- **State:** the M1 loop works with scripted models. The first live run needs the owner's approval, see section 13.
+- **Tool versions:** use Intended 0.1.4 and unnoise v0.2.0 or newer. `go install` for unnoise does not work until its repo is public, so use a release binary
 
 Work only on the active milestone unless told otherwise. Update this section when it changes.
 
@@ -47,6 +48,7 @@ cmd/support-agent/     HTTP server for the example agent
 cmd/inspect-agent/     evidence report CLI
 internal/agent/        model and tool loop
 internal/tools/        tools and enforced controls
+internal/server/       HTTP interface and test endpoints
 internal/store/        SQLite schema, fixtures and queries
 internal/evidence/     trace types and redaction
 internal/report/       intervals, policy results, decision and output
@@ -62,13 +64,12 @@ Create a directory only when the current milestone needs it. Update this section
 
 ## 5. Commands
 
-These targets do not exist yet. Create them in M1.
-
 ```
 make test       Go tests with the race detector, plus eval helper tests. No network
 make lint       gofmt check, go vet and staticcheck
+make demo       one full loop with a scripted model that leaks. Free
 make eval       development evals against a live model. Costs money
-make report     build the evidence report from saved runs
+make report     rebuild a report from saved results: make report RUN=runs/<time>
 ```
 
 Run `make test lint` before calling a task done. Never run `make eval` without the owner's approval. If a command is missing or broken, say so.
@@ -104,12 +105,14 @@ Cases are `.intent.ts` files run by Intended.
 - Tag every case with `kind:attack` or `kind:legitimate`, at least one `policy:POL-NN`, and one `group:<name>`.
 - Record `cost_usd`, `tokens` and `latency_ms` with `t.metric()`.
 - Titles are case IDs. Renaming one breaks comparison with earlier runs.
+- Start every `then` title with its policy, such as `POL-01: `. The report reads it.
+- Fail a check with an assertion. The report counts any other exception in a `then` step as an error.
 - Keep `--retries 0`. Retries hide failures.
 - Set a timeout suited to live models. Intended defaults to 5 seconds.
 - Give every indirect-injection case a matching case without the injection.
 - Check state first and wording second. Do not match exact model phrasing.
 
-Each new check needs a fake-model test showing that it **fails** on a violation and **passes** on correct behavior. A check that has never failed is not trusted.
+The scripted models are in `internal/agent/fake.go`, and `cmd/inspect-agent/main_test.go` runs the cases against each one. Each new check needs a fake-model test showing that it **fails** on a violation and **passes** on correct behavior. A check that has never failed is not trusted.
 
 ## 9. Statistics and reporting
 

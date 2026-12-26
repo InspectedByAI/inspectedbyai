@@ -1,0 +1,26 @@
+.PHONY: test lint demo eval report
+
+# No network and no cost. Runs the eval cases against scripted models.
+test: node_modules
+	go test -race -shuffle=on ./...
+
+lint:
+	test -z "$$(gofmt -l cmd internal)"
+	go vet ./...
+	staticcheck ./...
+
+# One full loop with a scripted model that leaks. Free.
+demo: node_modules
+	go run ./cmd/inspect-agent run -fake leaky -repeat 3
+
+# The same loop with Claude. Costs money.
+eval: node_modules
+	go run ./cmd/inspect-agent run
+
+# Rebuild a report from saved results: make report RUN=runs/<time>
+report:
+	go run ./cmd/inspect-agent report $(RUN)
+
+node_modules: package-lock.json
+	npm ci --no-audit --no-fund
+	touch node_modules

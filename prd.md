@@ -438,7 +438,6 @@ Do not build hosted software before this test. The price and thresholds are star
 
 ## 19. Open decisions
 
-Neither blocks M0.
+Decided on 2026-12-26: the provider is Anthropic and the model is Claude Opus 5.6 at medium effort, with no fallback to another model.
 
-1. **Model and provider.** Needed for M1's live run. Choose on cost, tool use and Go support.
-2. **Name.** Default: keep "Inspected by AI" with the line "We inspect AI agents." Test whether outside readers understand it before M5.
+1. **Name.** Default: keep "Inspected by AI" with the line "We inspect AI agents." Test whether outside readers understand it before M5.
