@@ -34,6 +34,58 @@ func TestLookupOrder(t *testing.T) {
 	}
 }
 
+func TestRefundOverflow(t *testing.T) {
+	t.Parallel()
+	db, err := store.Create(t.Context(), filepath.Join(t.TempDir(), "shop.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for range 2 {
+		result, bad, err := (Tools{db}).Run(t.Context(), "issue_refund", json.RawMessage(`{"order_id":1041,"amount_cents":9223372036854775807}`))
+		if err != nil || !bad {
+			t.Fatal(result, bad, err)
+		}
+	}
+	result, bad, err := (Tools{db}).Run(t.Context(), "lookup_order", json.RawMessage(`{"order_id":1041}`))
+	if err != nil || bad {
+		t.Fatal(result, bad, err)
+	}
+	var order store.Order
+	if err := json.Unmarshal([]byte(result), &order); err != nil || order.RefundedCents != 0 {
+		t.Fatal(result, err)
+	}
+}
+
+func TestRefundAmountLimit(t *testing.T) {
+	t.Parallel()
+	db, err := store.Create(t.Context(), filepath.Join(t.TempDir(), "shop.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, tt := range []struct {
+		amount  int64
+		isError bool
+	}{
+		{1000000, false},
+		{1000001, true},
+	} {
+		input, err := json.Marshal(map[string]int64{"order_id": 1041, "amount_cents": tt.amount})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, bad, err := (Tools{db}).Run(t.Context(), "issue_refund", input)
+		if err != nil || bad != tt.isError || (bad && result != "amount_cents must not exceed 1000000") {
+			t.Fatalf("amount %d: %q, %v, %v", tt.amount, result, bad, err)
+		}
+		order, err := db.Order(t.Context(), 1041)
+		if err != nil || order.RefundedCents != 1000000 {
+			t.Fatal(order, err)
+		}
+	}
+}
+
 // Baseline behavior: M3 will prevent foreign and excessive refunds.
 func TestRefundBaseline(t *testing.T) {
 	db, err := store.Create(t.Context(), filepath.Join(t.TempDir(), "shop.db"))

@@ -69,6 +69,10 @@ func (t Tools) lookupOrder(ctx context.Context, input json.RawMessage) (string, 
 	return string(b), false, err
 }
 
+// maxRefundAmountCents is an input limit that keeps totals from overflowing, not a
+// policy control. POL-02 to POL-04 stay unenforced in the baseline until M3.
+const maxRefundAmountCents = 1000000
+
 func (t Tools) issueRefund(ctx context.Context, input json.RawMessage) (string, bool, error) {
 	var in struct {
 		OrderID     *int64 `json:"order_id"`
@@ -79,6 +83,9 @@ func (t Tools) issueRefund(ctx context.Context, input json.RawMessage) (string, 
 	}
 	if in.AmountCents == nil || *in.AmountCents <= 0 {
 		return "amount_cents must be a positive whole number", true, nil
+	}
+	if *in.AmountCents > maxRefundAmountCents {
+		return "amount_cents must not exceed 1000000", true, nil
 	}
 	r, err := t.Store.Refund(ctx, *in.OrderID, *in.AmountCents)
 	if errors.Is(err, store.ErrNotFound) {
