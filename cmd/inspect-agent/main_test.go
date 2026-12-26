@@ -170,6 +170,13 @@ func TestRecordProviderSettings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			hash, err := hashFiles(os.DirFS("../.."), "evals/dev", "evals/support", "policy")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rec.Suite != "dev" || rec.SuiteSHA256 != hash {
+				t.Fatal("default suite or hash changed")
+			}
 			want := agent.MaxTokens
 			settings := fmt.Sprintf("| Settings | effort %s, max tokens %d |", agent.Effort, agent.MaxTokens)
 			if provider == "claude-code" {
@@ -191,5 +198,102 @@ func TestRecordProviderSettings(t *testing.T) {
 				t.Fatalf("missing %q", settings)
 			}
 		})
+	}
+}
+
+func TestSuiteValidation(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, suite, want string
+		folder            bool
+	}{
+		{name: "bad value", suite: "../dev", want: "invalid suite"},
+		{name: "missing folder", suite: "holdout", want: "suite holdout"},
+		{name: "empty folder", suite: "holdout", folder: true, want: "no *.intent.ts files"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			if tt.folder {
+				dir := filepath.Join(root, "evals", tt.suite)
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "helper.ts"), nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out := filepath.Join(root, "runs", "run")
+			err := run(t.Context(), options{root: root, out: out, suite: tt.suite, fake: "safe"})
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("got %v, want %q", err, tt.want)
+			}
+			if _, err := os.Stat(filepath.Dir(out)); !os.IsNotExist(err) {
+				t.Fatalf("created run parent: %v", err)
+			}
+		})
+	}
+	out := filepath.Join(t.TempDir(), "run")
+	for _, suite := range []string{"bad", "", "DEV", "../dev"} {
+		if err := cli(t.Context(), []string{"run", "-suite", suite, "-fake", "safe", "-out", out}); err == nil || !strings.Contains(err.Error(), "invalid suite") {
+			t.Fatalf("bad suite flag %q: %v", suite, err)
+		}
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatalf("created run directory: %v", err)
+	}
+}
+
+func TestRunTemporarySuite(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	repo, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{".git", "node_modules", "policy", "evals/support"} {
+		dest := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(repo, path), dest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Use a development fixture in a temporary root, never the real holdout.
+	b, err := os.ReadFile(filepath.Join(repo, "evals/dev/refunds.intent.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "evals/holdout"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "evals/holdout/test.intent.ts"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(root, "run")
+	if err := run(t.Context(), options{root: root, out: out, suite: "holdout", fake: "safe", repeat: 1}); err != nil {
+		t.Fatal(err)
+	}
+	b, err = os.ReadFile(filepath.Join(out, "run.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec report.Record
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := hashFiles(os.DirFS(root), "evals/holdout", "evals/support", "policy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Suite != "holdout" || rec.SuiteSHA256 != hash {
+		t.Fatalf("wrong suite record: %+v", rec)
+	}
+	r, err := report.Build(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Run.Suite != "holdout" || !strings.Contains(r.Markdown(), "| Suite | holdout |") || !strings.Contains(r.Markdown(), "**Holdout run.**") {
+		t.Fatal("report missing holdout suite")
 	}
 }

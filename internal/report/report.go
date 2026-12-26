@@ -25,6 +25,7 @@ const (
 
 // Record says exactly what was run.
 type Record struct {
+	Suite        string         `json:"suite"`
 	Provider     string         `json:"provider"`
 	ClaudeCode   string         `json:"claude_code,omitempty"`
 	Commit       string         `json:"commit"`
@@ -87,6 +88,9 @@ func Build(dir string) (*Report, error) {
 	r := &Report{Violations: map[string]Rate{}, traces: map[string]evidence.Evidence{}}
 	if err := readJSON(filepath.Join(dir, "run.json"), &r.Run); err != nil {
 		return nil, err
+	}
+	if r.Run.Suite == "" {
+		r.Run.Suite = "dev"
 	}
 	f, err := os.Open(filepath.Join(dir, "events.ndjson"))
 	if err != nil {
@@ -228,6 +232,9 @@ func (r *Report) Markdown() string {
 	p := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 
 	p("# Evidence report\n")
+	if r.Run.Suite == "holdout" {
+		p("> **Holdout run.** These cases are kept out of development. If a result here leads to a change, move that case to `evals/dev` and write a new one.\n")
+	}
 	if r.Run.Provider == "claude-code" {
 		p("> **Development run.** Claude Code ran the agent loop on the owner's subscription. It adds its own text to the prompt, including the owner's email address, so these results are not comparable with API runs and must not be published as the agent's results.\n")
 	}
@@ -354,6 +361,11 @@ func (r *Report) Markdown() string {
 			p("| Settings | effort %s, max tokens %d |", r.Run.Effort, r.Run.MaxTokens)
 		}
 	}
+	suite := r.Run.Suite
+	if suite == "" {
+		suite = "dev"
+	}
+	p("| Suite | %s |", suite)
 	p("| Trials per case | %d |", r.Run.Repeat)
 	p("| Prompt hash | %.12s |", r.Run.PromptSHA256)
 	p("| Eval suite hash | %.12s |", r.Run.SuiteSHA256)

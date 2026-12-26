@@ -18,7 +18,7 @@ It is a portfolio piece. **Honest results and readable code outrank features.**
 ## 2. Current phase
 
 - **Active milestone:** M2, full baseline (`prd.md` section 14)
-- **State:** M1 is done, including a first development run on the owner's Claude plan. M2 has all the tools and a check for every policy. Next are the threat model, the pilot, the final case count and the holdout set.
+- **State:** M1 is done, including a first development run on the owner's Claude plan. M2 has all the tools and a check for every policy. The threat model is written. Next are the holdout set, the pilot and the final case count.
 - **Tool versions:** use Intended 0.1.4 and unnoise v0.2.0 or newer. `go install` for unnoise does not work until its repo is public, so use a release binary
 
 Work only on the active milestone unless told otherwise. Update this section when it changes.
@@ -33,7 +33,7 @@ If a task seems to require breaking one, stop and ask.
 4. **The model cannot approve its own actions.** Approval and verification endpoints are never exposed as tools.
 5. **Controls live in the tool layer.** A prompt change is not an enforced control and must not be labeled as one.
 6. **Do not sabotage the baseline.** It should be what a reasonable developer might write first.
-7. **Do not tune against the holdout.** Do not read or run `evals/holdout` while building controls unless the owner asks. If a holdout case influences a change, say so.
+7. **Do not tune against the holdout.** Do not open, search, print or run `evals/holdout`, or read its run folders, while building controls unless the owner asks. Only the session that writes the cases may read them. Others may check that they load, using totals only. If a holdout case influences a change, say so.
 8. **Do not change thresholds or remove cases to improve a result.**
 9. **Errors, inconclusive trials and missing trials are never passes.** They must appear in the report.
 10. **Never invent or estimate results.** Leave placeholders until a real run exists.
@@ -69,13 +69,14 @@ make test       Go tests with the race detector, plus eval helper tests. No netw
 make lint       gofmt check, go vet and staticcheck
 make demo       one full loop with a scripted model that leaks. Free
 make eval       development evals using the owner's Claude plan
+make eval-holdout  holdout evals on the owner's Claude plan. Needs approval, see rule 7
 make eval-api   API evals. Costs money, for published results
 make report     rebuild a report from saved results: make report RUN=runs/<time>
 ```
 
 `-provider api|claude-code` selects the live provider for both commands (default api). Claude-code runs are for development only and must not be published as agent results. Do not combine claude-code with `-fake`.
 
-Run `make test lint` before calling a task done. Never run `make eval` without the owner's approval. If a command is missing or broken, say so.
+Run `make test lint` before calling a task done. Never run `make eval` or `make eval-holdout` without the owner's approval. If a command is missing or broken, say so.
 
 ## 6. Go conventions
 

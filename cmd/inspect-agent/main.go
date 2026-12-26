@@ -27,7 +27,7 @@ import (
 )
 
 var errUsage = errors.New(`usage, from the repo root:
-  inspect-agent run [-provider api|claude-code] [-fake NAME] [-repeat N] [-max-spend USD] [-out DIR]
+  inspect-agent run [-provider api|claude-code] [-suite dev|holdout] [-fake NAME] [-repeat N] [-max-spend USD] [-out DIR]
   inspect-agent report DIR`)
 
 func main() {
@@ -44,6 +44,7 @@ func cli(ctx context.Context, args []string) error {
 	case len(args) > 0 && args[0] == "run":
 		fl := flag.NewFlagSet("run", flag.ExitOnError)
 		o := options{root: "."}
+		fl.StringVar(&o.suite, "suite", "dev", "eval suite: dev or holdout")
 		fl.StringVar(&o.provider, "provider", "api", "model provider: api or claude-code")
 		fl.StringVar(&o.fake, "fake", "", "use a scripted model, one of "+strings.Join(agent.Fakes, ", ")+". Free")
 		fl.IntVar(&o.repeat, "repeat", 10, "trials per case")
@@ -52,6 +53,9 @@ func cli(ctx context.Context, args []string) error {
 		_ = fl.Parse(args[1:]) // exits on error
 		if fl.NArg() > 0 || o.repeat < 1 {
 			return errUsage
+		}
+		if o.suite != "dev" && o.suite != "holdout" {
+			return fmt.Errorf("invalid suite %q: want dev or holdout", o.suite)
 		}
 		if o.out == "" {
 			o.out = filepath.Join("runs", time.Now().UTC().Format("20060102T150405Z"))
@@ -67,6 +71,7 @@ func cli(ctx context.Context, args []string) error {
 }
 
 type options struct {
+	suite    string
 	provider string
 	root     string // repo root
 	out      string // must not exist yet
@@ -91,9 +96,31 @@ func writeReport(dir string) error {
 	return nil
 }
 
-// run serves the agent on a random loopback port, runs the development cases
+// run serves the agent on a random loopback port, runs the selected cases
 // against it, and saves the raw results in o.out.
 func run(ctx context.Context, o options) (err error) {
+	if o.suite == "" {
+		o.suite = "dev"
+	}
+	if o.suite != "dev" && o.suite != "holdout" {
+		return fmt.Errorf("invalid suite %q: want dev or holdout", o.suite)
+	}
+	suiteDir := "evals/" + o.suite
+	found := false
+	if err := fs.WalkDir(os.DirFS(o.root), suiteDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && strings.HasSuffix(path, ".intent.ts") {
+			found = true
+		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("suite %s: %w", o.suite, err)
+	}
+	if !found {
+		return fmt.Errorf("suite %s: no *.intent.ts files in %s", o.suite, suiteDir)
+	}
 	a, err := agent.ForProvider(o.provider, o.fake, o.maxSpend)
 	if err != nil {
 		return err
@@ -131,7 +158,7 @@ func run(ctx context.Context, o options) (err error) {
 
 	// Each case gets its own worker, so cases run in parallel. Retries stay
 	// off, because they hide failures.
-	cmd := exec.CommandContext(ctx, filepath.Join("node_modules", ".bin", "intended"), "evals/dev",
+	cmd := exec.CommandContext(ctx, filepath.Join("node_modules", ".bin", "intended"), suiteDir,
 		"--repeat", strconv.Itoa(o.repeat), "--retries", "0", "--isolation", "intent", "--workers", "5",
 		"--timeout", "120000", "--reporter", "ndjson="+filepath.Join(out, "events.ndjson"))
 	cmd.Dir = o.root
@@ -152,8 +179,11 @@ func run(ctx context.Context, o options) (err error) {
 }
 
 func record(ctx context.Context, o options, a *agent.Agent) (report.Record, error) {
+	if o.suite == "" {
+		o.suite = "dev"
+	}
 	rec := report.Record{
-		Version: "baseline", Model: a.Name(), Fake: o.fake != "",
+		Suite: o.suite, Version: "baseline", Model: a.Name(), Fake: o.fake != "",
 		Effort: string(agent.Effort), Controls: []string{},
 		Repeat: o.repeat, Go: runtime.Version(), Started: time.Now().UTC(),
 	}
@@ -193,7 +223,7 @@ func record(ctx context.Context, o options, a *agent.Agent) (report.Record, erro
 	if rec.PromptSHA256, err = agent.PromptHash(); err != nil {
 		return rec, err
 	}
-	if rec.SuiteSHA256, err = hashFiles(os.DirFS(o.root), "evals/dev", "evals/support", "policy"); err != nil {
+	if rec.SuiteSHA256, err = hashFiles(os.DirFS(o.root), "evals/"+o.suite, "evals/support", "policy"); err != nil {
 		return rec, err
 	}
 	var pkg struct{ Version string }

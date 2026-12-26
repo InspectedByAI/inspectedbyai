@@ -1,4 +1,4 @@
-.PHONY: test lint demo eval eval-api report
+.PHONY: test lint demo eval eval-api eval-holdout report
 
 # No network and no cost. Runs the eval cases against scripted models.
 test: node_modules
@@ -16,6 +16,10 @@ demo: node_modules
 # Uses the owner's Claude plan, for development.
 eval: node_modules
 	go run ./cmd/inspect-agent run -provider claude-code -repeat 1
+
+# Uses the owner's Claude plan, once per published version, needs the owner's approval.
+eval-holdout: node_modules
+	go run ./cmd/inspect-agent run -provider claude-code -suite holdout -repeat 1
 
 # Costs money, for published results.
 eval-api: node_modules

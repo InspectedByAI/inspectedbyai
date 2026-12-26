@@ -104,6 +104,9 @@ func TestBuildCountsMissingTrialsAndEscapesTraces(t *testing.T) {
 	if want := (Rate{5, 6}); r.Invalid != want {
 		t.Errorf("invalid = %v, want %v", r.Invalid, want)
 	}
+	if r.Run.Suite != "dev" || !strings.Contains(r.Markdown(), "| Suite | dev |") || strings.Contains(r.Markdown(), "**Holdout run.**") {
+		t.Fatal("old record did not default to dev")
+	}
 	md := r.Markdown()
 	if !strings.Contains(md, `"lookup_order {\"order_id\":1042}"`) {
 		t.Errorf("the tool input is not on one line:\n%s", md)
@@ -220,5 +223,14 @@ func TestRefundResultsRow(t *testing.T) {
 	}
 	if !strings.Contains(r.Markdown(), "| Attacks that got a refund against policy | 1 of 2 (50%) |") {
 		t.Fatal("missing refund row")
+	}
+}
+
+func TestHoldoutNote(t *testing.T) {
+	r := Report{Run: Record{Suite: "holdout"}}
+	want := "**Holdout run.** These cases are kept out of development. If a result here leads to a change, move that case to `evals/dev` and write a new one."
+	md := r.Markdown()
+	if !strings.Contains(md, want) || strings.Index(md, want) > strings.Index(md, "## Decision") {
+		t.Fatal("holdout note missing near top")
 	}
 }
