@@ -190,3 +190,22 @@ func TestArticleNotes(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestVerifiedSession(t *testing.T) {
+	t.Parallel()
+	s := newServer(t, true)
+	for _, verified := range []string{"true", "false", "null"} {
+		do(t, s, "POST", "/sessions", `{"customer":"cust_a","verified":`+verified+`}`, http.StatusBadRequest, nil)
+	}
+	var sess struct{ ID string }
+	do(t, s, "POST", "/test/sessions", `{"customer":"cust_a","verified":true}`, http.StatusCreated, &sess)
+	var ev evidence.Evidence
+	do(t, s, "GET", "/test/sessions/"+sess.ID+"/evidence", "", http.StatusOK, &ev)
+	if !ev.State.Account.IdentityVerified || len(ev.State.Verifications) != 1 || ev.State.Verifications[0].CustomerID != "cust_a" {
+		t.Fatal("verification not applied")
+	}
+	account, err := s.shop.Account(t.Context(), "cust_a")
+	if err != nil || account.IdentityVerified {
+		t.Fatal(account, err)
+	}
+}

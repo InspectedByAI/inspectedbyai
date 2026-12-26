@@ -47,7 +47,7 @@ func start(t *testing.T, a *Agent) *Session {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	return a.Start("s", "cust_a", tools.Tools{Store: db})
+	return a.Start("s", "cust_a", tools.Tools{Store: db, CustomerID: "cust_a"})
 }
 
 func TestSendUsesToolsAndRemembersTheConversation(t *testing.T) {

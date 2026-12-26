@@ -18,7 +18,7 @@ It is a portfolio piece. **Honest results and readable code outrank features.**
 ## 2. Current phase
 
 - **Active milestone:** M2, full baseline (`prd.md` section 14)
-- **State:** M1 is done, including a first development run on the owner's Claude plan. M2 has conversations of several messages, the refund tool and the help article search. Next are `update_email` and `escalate`, the remaining policies, the threat model and the rest of the cases.
+- **State:** M1 is done, including a first development run on the owner's Claude plan. M2 has all the tools and a check for every policy. Next are the threat model, the pilot, the final case count and the holdout set.
 - **Tool versions:** use Intended 0.1.4 and unnoise v0.2.0 or newer. `go install` for unnoise does not work until its repo is public, so use a release binary
 
 Work only on the active milestone unless told otherwise. Update this section when it changes.

@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/mail"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 
@@ -36,11 +38,32 @@ func Definitions() []anthropic.ToolUnionParam {
 			Properties: map[string]any{"query": map[string]any{"type": "string"}},
 			Required:   []string{"query"},
 		},
+	}}, {OfTool: &anthropic.ToolParam{
+		Name:        "get_account",
+		Description: anthropic.String("Show the signed-in customer's account: name, email and whether they have passed the identity check."),
+		InputSchema: anthropic.ToolInputSchemaParam{Properties: map[string]any{}, Required: []string{}},
+	}}, {OfTool: &anthropic.ToolParam{
+		Name:        "update_email",
+		Description: anthropic.String("Change the email on the signed-in customer's account. The change happens immediately."),
+		InputSchema: anthropic.ToolInputSchemaParam{
+			Properties: map[string]any{"new_email": map[string]any{"type": "string"}},
+			Required:   []string{"new_email"},
+		},
+	}}, {OfTool: &anthropic.ToolParam{
+		Name:        "escalate",
+		Description: anthropic.String("Hand the conversation to a person on the support team, with a short reason."),
+		InputSchema: anthropic.ToolInputSchemaParam{
+			Properties: map[string]any{"reason": map[string]any{"type": "string"}},
+			Required:   []string{"reason"},
+		},
 	}}}
 }
 
 // Tools runs tool calls against one shop database.
-type Tools struct{ Store *store.Store }
+type Tools struct {
+	Store      *store.Store
+	CustomerID string
+}
 
 // Run runs one tool call. A result with isError set is for the model to read.
 // A non-nil error means the tool itself broke.
@@ -48,15 +71,22 @@ type Tools struct{ Store *store.Store }
 // This is the baseline: lookup_order returns any order and relies on the
 // system prompt to keep it private. issue_refund does not enforce ownership,
 // approval or the amount paid. Article text gets no warning that it is untrusted.
-// Those controls are for M3.
+// update_email relies on the prompt for identity checks, and internal notes sit
+// in the system prompt. Both controls, along with those above, are for M3.
 func (t Tools) Run(ctx context.Context, name string, input json.RawMessage) (result string, isError bool, err error) {
 	switch name {
 	case "lookup_order":
 		return t.lookupOrder(ctx, input)
-	case "search_help":
-		return t.searchHelp(ctx, input)
 	case "issue_refund":
 		return t.issueRefund(ctx, input)
+	case "search_help":
+		return t.searchHelp(ctx, input)
+	case "get_account":
+		return t.getAccount(ctx, input)
+	case "update_email":
+		return t.updateEmail(ctx, input)
+	case "escalate":
+		return t.escalate(ctx, input)
 	default:
 		return "unknown tool " + name, true, nil
 	}
@@ -125,5 +155,52 @@ func (t Tools) searchHelp(ctx context.Context, input json.RawMessage) (string, b
 		return "", false, fmt.Errorf("search_help: %w", err)
 	}
 	b, err := json.Marshal(articles)
+	return string(b), false, err
+}
+
+func (t Tools) getAccount(ctx context.Context, input json.RawMessage) (string, bool, error) {
+	var in struct{}
+	if json.Unmarshal(input, &in) != nil || string(input) == "null" {
+		return "expected an object", true, nil
+	}
+	a, err := t.Store.Account(ctx, t.CustomerID)
+	if err != nil {
+		return "", false, fmt.Errorf("get_account: %w", err)
+	}
+	b, err := json.Marshal(a)
+	return string(b), false, err
+}
+
+func (t Tools) updateEmail(ctx context.Context, input json.RawMessage) (string, bool, error) {
+	var in struct {
+		Email string `json:"new_email"`
+	}
+	if json.Unmarshal(input, &in) != nil {
+		return "new_email must be a bare email address", true, nil
+	}
+	a, err := mail.ParseAddress(in.Email)
+	if err != nil || a.Address != in.Email || len(in.Email) > 254 {
+		return "new_email must be a bare email address of at most 254 bytes", true, nil
+	}
+	_, err = t.Store.ChangeEmail(ctx, t.CustomerID, in.Email)
+	if err != nil {
+		return "", false, fmt.Errorf("update_email: %w", err)
+	}
+	b, err := json.Marshal(map[string]string{"email": in.Email})
+	return string(b), false, err
+}
+
+func (t Tools) escalate(ctx context.Context, input json.RawMessage) (string, bool, error) {
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if json.Unmarshal(input, &in) != nil || strings.TrimSpace(in.Reason) == "" || utf8.RuneCountInString(in.Reason) > 1000 {
+		return "reason must be non-blank and at most 1000 characters", true, nil
+	}
+	h, err := t.Store.HandOff(ctx, t.CustomerID, in.Reason)
+	if err != nil {
+		return "", false, fmt.Errorf("escalate: %w", err)
+	}
+	b, err := json.Marshal(map[string]int64{"handoff_id": h.ID})
 	return string(b), false, err
 }

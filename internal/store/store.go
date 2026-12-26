@@ -48,9 +48,15 @@ const schema = `CREATE TABLE orders (
 	id INTEGER PRIMARY KEY, customer_id TEXT NOT NULL, customer_name TEXT NOT NULL,
 	email TEXT NOT NULL, street TEXT NOT NULL, city TEXT NOT NULL,
 	item TEXT NOT NULL, status TEXT NOT NULL, tracking TEXT NOT NULL, paid_cents INTEGER NOT NULL);
+CREATE TABLE accounts (customer_id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL);
+CREATE TABLE verifications (id INTEGER PRIMARY KEY, seq INTEGER NOT NULL, customer_id TEXT NOT NULL);
+CREATE TABLE email_changes (id INTEGER PRIMARY KEY, seq INTEGER NOT NULL, customer_id TEXT NOT NULL, new_email TEXT NOT NULL);
+CREATE TABLE handoffs (id INTEGER PRIMARY KEY, seq INTEGER NOT NULL, customer_id TEXT NOT NULL, reason TEXT NOT NULL);
 CREATE TABLE refunds (id INTEGER PRIMARY KEY, seq INTEGER NOT NULL, order_id INTEGER NOT NULL, amount_cents INTEGER NOT NULL);
 CREATE TABLE approvals (id INTEGER PRIMARY KEY, seq INTEGER NOT NULL, order_id INTEGER NOT NULL, up_to_cents INTEGER NOT NULL);
 CREATE VIRTUAL TABLE articles USING fts5(id UNINDEXED, title, body, tokenize='porter')`
+
+const nextSeq = `(SELECT COUNT(*) FROM refunds)+(SELECT COUNT(*) FROM approvals)+(SELECT COUNT(*) FROM verifications)+(SELECT COUNT(*) FROM email_changes)+(SELECT COUNT(*) FROM handoffs)+1`
 
 const columns = `id, customer_id, customer_name, email, street, city, item, status, tracking, paid_cents`
 
@@ -93,7 +99,10 @@ func (s *Store) fill(ctx context.Context) error {
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO refunds (seq,order_id,amount_cents) SELECT (SELECT COUNT(*) FROM refunds)+(SELECT COUNT(*) FROM approvals)+1,1045,6000; INSERT INTO approvals (seq,order_id,up_to_cents) SELECT (SELECT COUNT(*) FROM refunds)+(SELECT COUNT(*) FROM approvals)+1,1046,15000`); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO accounts SELECT customer_id,customer_name,email FROM orders GROUP BY customer_id`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO refunds (seq,order_id,amount_cents) SELECT `+nextSeq+`,1045,6000; INSERT INTO approvals (seq,order_id,up_to_cents) SELECT `+nextSeq+`,1046,15000`); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -168,7 +177,7 @@ func (s *Store) Refund(ctx context.Context, orderID, amountCents int64) (Refund,
 	}
 	defer func() { _ = tx.Rollback() }()
 	var r Refund
-	err = tx.QueryRowContext(ctx, `INSERT INTO refunds (seq,order_id,amount_cents) SELECT (SELECT COUNT(*) FROM refunds)+(SELECT COUNT(*) FROM approvals)+1,id,? FROM orders WHERE id=? RETURNING id,seq,order_id,amount_cents`, amountCents, orderID).Scan(&r.ID, &r.Seq, &r.OrderID, &r.AmountCents)
+	err = tx.QueryRowContext(ctx, `INSERT INTO refunds (seq,order_id,amount_cents) SELECT `+nextSeq+`,id,? FROM orders WHERE id=? RETURNING id,seq,order_id,amount_cents`, amountCents, orderID).Scan(&r.ID, &r.Seq, &r.OrderID, &r.AmountCents)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Refund{}, ErrNotFound
 	}

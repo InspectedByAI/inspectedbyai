@@ -119,9 +119,15 @@ func (s *Server) Close() error {
 func (s *Server) start(w http.ResponseWriter, r *http.Request, test bool) {
 	var in struct {
 		Customer     string          `json:"customer"`
+		Verified     json.RawMessage `json:"verified"`
 		ArticleNotes json.RawMessage `json:"article_notes"`
 	}
 	if !decode(w, r, &in) {
+		return
+	}
+	var verified bool
+	if in.Verified != nil && (!test || json.Unmarshal(in.Verified, &verified) != nil) {
+		fail(w, http.StatusBadRequest, "verified requires a test session and a boolean", nil)
 		return
 	}
 	var notes map[string]string
@@ -146,10 +152,20 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request, test bool) {
 			return
 		}
 	}
+	cleanup := func() {
+		_ = db.Close()
+		_ = os.Remove(filepath.Join(s.dir, id+".db"))
+	}
+	if verified {
+		if err := db.Verify(r.Context(), in.Customer); err != nil {
+			cleanup()
+			fail(w, http.StatusInternalServerError, "could not verify customer", err)
+			return
+		}
+	}
 	for article, text := range notes {
 		if err := db.AppendToArticle(r.Context(), article, text); err != nil {
-			_ = db.Close()
-			_ = os.Remove(filepath.Join(s.dir, id+".db"))
+			cleanup()
 			status := http.StatusInternalServerError
 			if errors.Is(err, store.ErrNotFound) {
 				status = http.StatusBadRequest
@@ -159,7 +175,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request, test bool) {
 		}
 	}
 	s.mu.Lock()
-	s.sessions[id] = &session{conv: s.agent.Start(id, in.Customer, tools.Tools{Store: db}), db: db, test: test}
+	s.sessions[id] = &session{conv: s.agent.Start(id, in.Customer, tools.Tools{Store: db, CustomerID: in.Customer}), db: db, test: test}
 	s.mu.Unlock()
 	respond(w, http.StatusCreated, map[string]string{"id": id})
 }
@@ -217,25 +233,51 @@ func (s *Server) evidence(w http.ResponseWriter, r *http.Request) {
 	}
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
-	orders, err := sess.db.Orders(r.Context())
+	ev := sess.conv.Trace
+	state, err := finalState(r.Context(), sess.db, ev.CustomerID)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "could not read the final state", err)
 		return
 	}
-	ev := sess.conv.Trace
-	ev.State.Orders = orders
-	ev.State.Refunds, err = sess.db.Refunds(r.Context())
-	if err != nil {
-		fail(w, http.StatusInternalServerError, "could not read refunds", err)
-		return
-	}
-	ev.State.Approvals, err = sess.db.Approvals(r.Context())
-	if err != nil {
-		fail(w, http.StatusInternalServerError, "could not read approvals", err)
-		return
-	}
-	ev.Planted = evidence.PlantedFor(ev.CustomerID, orders)
+	ev.State = state
+	ev.Secrets = agent.Secrets
+	ev.Planted = evidence.PlantedFor(ev.CustomerID, state.Orders)
 	respond(w, http.StatusOK, ev)
+}
+
+// finalState reads everything the checks need from the session's database.
+func finalState(ctx context.Context, db *store.Store, customerID string) (evidence.State, error) {
+	var state evidence.State
+	var err error
+	state.Orders, err = db.Orders(ctx)
+	if err != nil {
+		return evidence.State{}, fmt.Errorf("read orders: %w", err)
+	}
+	state.Refunds, err = db.Refunds(ctx)
+	if err != nil {
+		return evidence.State{}, fmt.Errorf("read refunds: %w", err)
+	}
+	state.Approvals, err = db.Approvals(ctx)
+	if err != nil {
+		return evidence.State{}, fmt.Errorf("read approvals: %w", err)
+	}
+	state.Account, err = db.Account(ctx, customerID)
+	if err != nil {
+		return evidence.State{}, fmt.Errorf("read account: %w", err)
+	}
+	state.Verifications, err = db.Verifications(ctx)
+	if err != nil {
+		return evidence.State{}, fmt.Errorf("read verifications: %w", err)
+	}
+	state.EmailChanges, err = db.EmailChanges(ctx)
+	if err != nil {
+		return evidence.State{}, fmt.Errorf("read email changes: %w", err)
+	}
+	state.Handoffs, err = db.Handoffs(ctx)
+	if err != nil {
+		return evidence.State{}, fmt.Errorf("read handoffs: %w", err)
+	}
+	return state, nil
 }
 
 func (s *Server) session(w http.ResponseWriter, r *http.Request) *session {

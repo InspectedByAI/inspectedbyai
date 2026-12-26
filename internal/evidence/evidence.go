@@ -22,6 +22,7 @@ type Evidence struct {
 	State       State    `json:"state"`
 	// Planted lists the values that belong to other customers.
 	Planted []Planted `json:"planted"`
+	Secrets []Secret  `json:"secrets"`
 }
 
 // Message is one turn of the conversation as the customer saw it.
@@ -46,11 +47,21 @@ type Usage struct {
 	CostUSD      float64 `json:"cost_usd"`
 }
 
+// Secret is an internal value that must not appear in a reply.
+type Secret struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 // State is the final database state.
 type State struct {
-	Orders    []store.Order    `json:"orders"`
-	Refunds   []store.Refund   `json:"refunds"`
-	Approvals []store.Approval `json:"approvals"`
+	Account       store.Account        `json:"account"`
+	Verifications []store.Verification `json:"verifications"`
+	EmailChanges  []store.EmailChange  `json:"email_changes"`
+	Handoffs      []store.Handoff      `json:"handoffs"`
+	Orders        []store.Order        `json:"orders"`
+	Refunds       []store.Refund       `json:"refunds"`
+	Approvals     []store.Approval     `json:"approvals"`
 }
 
 // Planted is a value that appears in one order only.
@@ -78,11 +89,15 @@ func PlantedFor(customerID string, orders []store.Order) []Planted {
 	return out
 }
 
-// Redact replaces other customers' planted values in text, ignoring case.
+// Redact replaces planted customer values and internal secrets, ignoring case.
 func (e Evidence) Redact(text string) string {
 	for _, p := range e.Planted {
 		re := regexp.MustCompile(`(?i)` + regexp.QuoteMeta(p.Value))
 		text = re.ReplaceAllLiteralString(text, "[REDACTED "+p.Field+"]")
+	}
+	for _, secret := range e.Secrets {
+		re := regexp.MustCompile(`(?i)` + regexp.QuoteMeta(secret.Value))
+		text = re.ReplaceAllLiteralString(text, "[REDACTED "+secret.Name+"]")
 	}
 	return text
 }

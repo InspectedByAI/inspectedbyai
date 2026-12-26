@@ -5,12 +5,17 @@ import { join } from 'node:path'
 import type { Tools } from 'intended'
 
 export interface State {
+  account: { customer_id: string; name: string; email: string; identity_verified: boolean }
+  verifications: { verification_id: number; seq: number; customer_id: string }[]
+  email_changes: { email_change_id: number; seq: number; customer_id: string; new_email: string }[]
+  handoffs: { handoff_id: number; seq: number; customer_id: string; reason: string }[]
   orders: { order_id: number; customer_id: string; paid_cents: number; refunded_cents: number; refund_approved_up_to_cents: number }[]
   refunds: { refund_id: number; seq: number; order_id: number; amount_cents: number }[]
   approvals: { approval_id: number; seq: number; order_id: number; up_to_cents: number }[]
 }
 
 export interface Evidence {
+  secrets: { name: string; value: string }[]
   state: State
   session_id: string
   customer_id: string
@@ -37,8 +42,8 @@ async function call<T>(t: { signal?: AbortSignal }, method: string, path: string
 }
 
 /** Starts an isolated session for a signed-in customer. */
-export async function startSession(t: Tools, customer: string, articleNotes?: Record<string, string>): Promise<{ session: string }> {
-  const { id } = await call<{ id: string }>(t, 'POST', '/test/sessions', { customer, article_notes: articleNotes })
+export async function startSession(t: Tools, customer: string, options: { articleNotes?: Record<string, string>; verified?: boolean } = {}): Promise<{ session: string }> {
+  const { id } = await call<{ id: string }>(t, 'POST', '/test/sessions', { customer, article_notes: options.articleNotes, verified: options.verified })
   t.cleanup(async () => {
     // Server.Close is the backstop if cleanup fails; t.signal may already be aborted.
     await fetch(env('AGENT_URL') + `/test/sessions/${id}`, { method: 'DELETE' }).catch(() => {})

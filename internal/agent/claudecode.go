@@ -205,11 +205,13 @@ func (s *Session) startClaudeCode(ctx context.Context) error {
 				params.Arguments = json.RawMessage(`{}`)
 			}
 			p.mu.Lock()
-			output, isError, runErr := s.tools.Run(r.Context(), params.Name, params.Arguments)
+			// Redact before executing: tools may persist strings in the database.
+			arguments := redactClaudeArguments(params.Arguments, redact)
+			output, isError, runErr := s.tools.Run(r.Context(), params.Name, arguments)
 			if runErr != nil {
 				p.toolErr = errors.New("claude-code tool execution failed")
 			}
-			p.calls = append(p.calls, evidence.ToolCall{Turn: p.turn, Name: redact(params.Name), Input: redactClaudeArguments(params.Arguments, redact), Result: redact(output), IsError: isError || runErr != nil})
+			p.calls = append(p.calls, evidence.ToolCall{Turn: p.turn, Name: redact(params.Name), Input: arguments, Result: redact(output), IsError: isError || runErr != nil})
 			p.mu.Unlock()
 			result = map[string]any{"content": []map[string]string{{"type": "text", "text": output}}, "isError": isError || runErr != nil}
 		default:
@@ -408,6 +410,7 @@ func (s *Session) sendClaudeCode(ctx context.Context, text string) (reply string
 	}
 }
 
+// redactClaudeArguments preserves JSON numbers exactly while removing the owner email.
 func redactClaudeArguments(input json.RawMessage, redact func(string) string) json.RawMessage {
 	decoder := json.NewDecoder(strings.NewReader(string(input)))
 	decoder.UseNumber()

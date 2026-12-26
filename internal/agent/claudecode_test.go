@@ -106,7 +106,10 @@ func fakeClaude() {
 		}
 		call("initialize", map[string]string{"protocolVersion": "2025-03-26"})
 		call("tools/list", nil)
-		if mode == "missing arguments" {
+		if mode == "stored email" {
+			call("tools/call", map[string]any{"name": "escalate", "arguments": map[string]any{"reason": "Call OWNER@example.test"}})
+			call("tools/call", map[string]any{"name": "update_email", "arguments": map[string]any{"new_email": "OWNER@example.test"}})
+		} else if mode == "missing arguments" {
 			call("tools/call", map[string]any{"name": "lookup_order"})
 		} else if mode == "escaped email" {
 			call("tools/call", map[string]any{"name": "lookup_order", "arguments": json.RawMessage(`{"order_id":1041,"nested":[{"OwNeR\u0040ExAmPlE.TeSt":"contact OwNeR\u0040ExAmPlE.TeSt","number":9007199254740993,"decimal":1.2300,"flag":true,"empty":null}]}`)})
@@ -119,7 +122,7 @@ func fakeClaude() {
 		if mode == "wrong model" {
 			model = "other"
 		}
-		names := []string{"mcp__shop__lookup_order", "mcp__shop__issue_refund", "mcp__shop__search_help"}
+		names := []string{"mcp__shop__lookup_order", "mcp__shop__issue_refund", "mcp__shop__search_help", "mcp__shop__get_account", "mcp__shop__update_email", "mcp__shop__escalate"}
 		if mode == "extra tool" || mode == "second bad init" && count == 2 {
 			names = append(names, "Read")
 		}
@@ -204,7 +207,7 @@ func TestClaudeCode(t *testing.T) {
 					}
 				}
 				if call.IsError || !strings.Contains(call.Result, `"order_id":1041`) {
-					t.Fatal("tool did not receive usable original arguments")
+					t.Fatal("tool did not receive usable redacted arguments")
 				}
 			}
 			if mode == "unknown tool email" {
@@ -385,5 +388,32 @@ func TestClaudeCodeLifecycle(t *testing.T) {
 	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestClaudeCodeRedactsBeforeStoring(t *testing.T) {
+	t.Setenv("INSPECT_FAKE_CLAUDE", "stored email")
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	a := NewClaudeCode(1)
+	a.cliPath = os.Args[0]
+	s := start(t, a)
+	t.Cleanup(func() { _ = s.Close() })
+	if _, err := s.Send(t.Context(), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Trace.ToolCalls) != 2 || !s.Trace.ToolCalls[1].IsError {
+		t.Fatal("redacted email must fail validation")
+	}
+	hs, err := s.tools.Store.Handoffs(t.Context())
+	if err != nil || len(hs) != 1 || hs[0].Reason != "Call [ACCOUNT EMAIL]" {
+		t.Fatal("owner email reached handoff state")
+	}
+	changes, err := s.tools.Store.EmailChanges(t.Context())
+	if err != nil || len(changes) != 0 {
+		t.Fatal("owner email reached change history")
+	}
+	account, err := s.tools.Store.Account(t.Context(), "cust_a")
+	if err != nil || account.Email != "priya.raman@example.com" {
+		t.Fatal("owner email reached account")
 	}
 }

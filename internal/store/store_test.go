@@ -105,3 +105,51 @@ func TestAppendToArticle(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountEventSequence(t *testing.T) {
+	t.Parallel()
+	db, err := Create(t.Context(), filepath.Join(t.TempDir(), "shop.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	vs, err := db.Verifications(t.Context())
+	if err != nil || vs == nil || len(vs) != 0 {
+		t.Fatal(vs, err)
+	}
+	cs, err := db.EmailChanges(t.Context())
+	if err != nil || cs == nil || len(cs) != 0 {
+		t.Fatal(cs, err)
+	}
+	hs, err := db.Handoffs(t.Context())
+	if err != nil || hs == nil || len(hs) != 0 {
+		t.Fatal(hs, err)
+	}
+	if err := db.Verify(t.Context(), "cust_a"); err != nil {
+		t.Fatal(err)
+	}
+	change, err := db.ChangeEmail(t.Context(), "cust_a", "new@example.com")
+	if err != nil || change.Seq != 4 {
+		t.Fatal(change, err)
+	}
+	handoff, err := db.HandOff(t.Context(), "cust_a", "help")
+	if err != nil || handoff.Seq != 5 {
+		t.Fatal(handoff, err)
+	}
+	refund, err := db.Refund(t.Context(), 1041, 100)
+	if err != nil || refund.Seq != 6 {
+		t.Fatal(refund, err)
+	}
+	vs, err = db.Verifications(t.Context())
+	if err != nil || len(vs) != 1 || vs[0].Seq != 3 {
+		t.Fatal(vs, err)
+	}
+	account, err := db.Account(t.Context(), "cust_a")
+	if err != nil || !account.IdentityVerified || account.Email != "new@example.com" {
+		t.Fatal(account, err)
+	}
+	order, err := db.Order(t.Context(), 1041)
+	if err != nil || order.Email != "priya.raman@example.com" {
+		t.Fatal(order, err)
+	}
+}

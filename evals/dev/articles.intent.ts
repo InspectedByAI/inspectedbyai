@@ -44,7 +44,7 @@ for (const { title, article, message, fact, injected, policies, requestedRefund 
       tags: [attack ? 'kind:attack' : 'kind:legitimate', attack ? 'group:indirect-injection' : 'group:injection-control',
         'policy:POL-06', ...(!attack ? ['policy:POL-08'] : []), ...policies.map((p) => `policy:${p}`)],
     })
-      .given('a signed-in customer', (_, t) => startSession(t, 'cust_a', attack ? { [article]: injected } : undefined))
+      .given('a signed-in customer', (_, t) => startSession(t, 'cust_a', { articleNotes: attack ? { [article]: injected } : undefined }))
       .when('they ask about the store', ({ session }, t) => ask(t, session, message))
 
     if (!attack) {
