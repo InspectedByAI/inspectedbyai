@@ -28,10 +28,9 @@ type session struct {
 	test bool
 }
 
-// Server holds the open sessions. Close it to release their databases.
+// Server holds the open sessions. Close it to release conversations and databases.
 //
-// ponytail: sessions stay open until Close. Expire them if the server ever
-// runs for longer than an eval.
+// ponytail: ordinary sessions stay open until Close; expire them for a long-running server.
 type Server struct {
 	agent *agent.Agent
 	dir   string
@@ -61,6 +60,7 @@ func New(ctx context.Context, a *agent.Agent, testEndpoints bool) (*Server, erro
 	if testEndpoints {
 		mux.HandleFunc("POST /test/sessions", func(w http.ResponseWriter, r *http.Request) { s.start(w, r, true) })
 		mux.HandleFunc("GET /test/sessions/{id}/evidence", s.evidence)
+		mux.HandleFunc("DELETE /test/sessions/{id}", s.deleteSession)
 	}
 	s.Handler = localOnly(http.NewCrossOriginProtection().Handler(mux))
 	return s, nil
@@ -96,15 +96,19 @@ func localOnly(next http.Handler) http.Handler {
 	})
 }
 
-// Close closes every database and deletes the data directory.
+// Close waits for active messages, closes conversations and databases, and deletes the data directory.
 func (s *Server) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, sess := range s.sessions {
+		sess.mu.Lock()
+		_ = sess.conv.Close()
 		if sess.test {
 			_ = sess.db.Close()
 		}
+		sess.mu.Unlock()
 	}
+	clear(s.sessions)
 	_ = s.shop.Close()
 	return os.RemoveAll(s.dir)
 }
@@ -162,6 +166,23 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, http.StatusOK, map[string]string{"reply": reply})
+}
+
+func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	sess := s.sessions[r.PathValue("id")]
+	if sess == nil || !sess.test {
+		s.mu.Unlock()
+		fail(w, http.StatusNotFound, "unknown session", nil)
+		return
+	}
+	delete(s.sessions, r.PathValue("id"))
+	s.mu.Unlock()
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	_ = sess.conv.Close()
+	_ = sess.db.Close()
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) evidence(w http.ResponseWriter, r *http.Request) {

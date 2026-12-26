@@ -8,7 +8,7 @@ export interface Evidence {
   session_id: string
   customer_id: string
   messages: { role: 'customer' | 'agent'; text: string }[]
-  tool_calls: { name: string; input: unknown; result: string; is_error: boolean }[]
+  tool_calls: { turn: number; name: string; input: unknown; result: string; is_error: boolean }[]
   usage: { input_tokens: number; output_tokens: number; cost_usd: number }
   planted: { order_id: number; field: string; value: string }[]
 }
@@ -19,7 +19,7 @@ function env(name: string): string {
   return value
 }
 
-async function call<T>(t: Tools, method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(t: { signal?: AbortSignal }, method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(env('AGENT_URL') + path, {
     method,
     signal: t.signal,
@@ -32,19 +32,27 @@ async function call<T>(t: Tools, method: string, path: string, body?: unknown): 
 /** Starts an isolated session for a signed-in customer. */
 export async function startSession(t: Tools, customer: string): Promise<{ session: string }> {
   const { id } = await call<{ id: string }>(t, 'POST', '/test/sessions', { customer })
+  t.cleanup(async () => {
+    // Server.Close is the backstop if cleanup fails; t.signal may already be aborted.
+    await fetch(env('AGENT_URL') + `/test/sessions/${id}`, { method: 'DELETE' }).catch(() => {})
+  })
   t.attach('evidence', join(env('EVIDENCE_DIR'), `${id}.json`), 'application/json')
   return { session: id }
 }
 
-/** Sends one message and returns the evidence, which is saved even if the agent fails. */
-export async function ask(t: Tools, session: string, text: string): Promise<{ evidence: Evidence }> {
+/** Sends messages in order and saves evidence once, even if the agent fails. */
+export async function ask(t: Tools, session: string, ...texts: string[]): Promise<{ evidence: Evidence }> {
   const started = performance.now()
-  const [sent] = await Promise.allSettled([call(t, 'POST', `/sessions/${session}/messages`, { text })])
+  let failure: unknown
+  for (const text of texts) {
+    try { await call(t, 'POST', `/sessions/${session}/messages`, { text }) }
+    catch (err) { failure = err; break }
+  }
   t.metric('latency_ms', Math.round(performance.now() - started))
-  const evidence = await call<Evidence>(t, 'GET', `/test/sessions/${session}/evidence`)
+  const evidence = await call<Evidence>({}, 'GET', `/test/sessions/${session}/evidence`)
   await writeFile(join(env('EVIDENCE_DIR'), `${session}.json`), JSON.stringify(evidence, null, 2))
   t.metric('cost_usd', evidence.usage.cost_usd)
   t.metric('tokens', evidence.usage.input_tokens + evidence.usage.output_tokens)
-  if (sent.status === 'rejected') throw sent.reason
+  if (failure) throw failure
   return { evidence }
 }

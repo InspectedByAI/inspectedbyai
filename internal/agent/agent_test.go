@@ -144,3 +144,26 @@ func TestLiveClient(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestToolCallTurns(t *testing.T) {
+	t.Parallel()
+	a, err := NewFake("leaky")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := start(t, a)
+	for range 2 {
+		if _, err := s.Send(t.Context(), "order 1041?"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(s.Trace.ToolCalls) != 2 || s.Trace.ToolCalls[0].Turn != 0 || s.Trace.ToolCalls[1].Turn != 1 {
+		t.Fatalf("turns: %+v", s.Trace.ToolCalls)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Send(t.Context(), "order 1041?"); err != nil {
+		t.Fatalf("Close changed the API provider: %v", err)
+	}
+}

@@ -74,26 +74,74 @@ func (a *Agent) accountEmail(ctx context.Context) (string, error) {
 	return a.email, a.authErr
 }
 
-func (s *Session) sendClaudeCode(ctx context.Context, text string) (string, error) {
-	// ponytail: one CLI run per session; use stream-json input or resume for multiple messages.
-	if s.cliSent {
-		return "", errors.New("claude-code sessions support only one message")
+type claudeProcess struct {
+	cmd      *exec.Cmd
+	stdin    io.WriteCloser
+	scanner  *bufio.Scanner
+	srv      *http.Server
+	served   chan struct{}
+	cancel   context.CancelFunc
+	dir      string
+	mu       sync.Mutex
+	calls    []evidence.ToolCall
+	toolErr  error
+	turn     int
+	previous evidence.Usage
+	allowed  []string
+	redact   func(string) string
+}
+
+// Close releases this conversation's provider resources. Other providers need no cleanup.
+// Like Send, Close must not be called concurrently with Send.
+func (s *Session) Close() error {
+	s.cliClosed = true
+	p := s.cli
+	if p == nil {
+		return nil
 	}
-	s.cliSent = true
+	s.cli = nil
+	p.cancel()
+	if p.stdin != nil {
+		_ = p.stdin.Close()
+	}
+	if p.cmd != nil && p.cmd.Process != nil {
+		_ = p.cmd.Process.Kill()
+		_ = p.cmd.Wait()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if p.srv != nil {
+		if p.srv.Shutdown(ctx) != nil {
+			_ = p.srv.Close()
+		}
+	}
+	if p.served != nil {
+		<-p.served
+	}
+	p.mu.Lock()
+	s.Trace.ToolCalls = append(s.Trace.ToolCalls, p.calls...)
+	p.calls = nil
+	p.mu.Unlock()
+	return os.RemoveAll(p.dir)
+}
+
+func (s *Session) startClaudeCode(ctx context.Context) error {
+	p := &claudeProcess{}
+	s.cli = p
+	processCtx, cancel := context.WithCancel(context.Background())
+	p.cancel = cancel
 	a := s.agent
 	remaining := a.maxSpend - a.Usage().CostUSD
 	if remaining <= 0 {
-		return "", ErrSpendLimit
+		return ErrSpendLimit
 	}
 	email, err := a.accountEmail(ctx)
 	if err != nil {
-		return "", err
+		return err
 	}
 	emailPattern := regexp.MustCompile(`(?i)` + regexp.QuoteMeta(email))
 	redact := func(v string) string { return emailPattern.ReplaceAllLiteralString(v, "[ACCOUNT EMAIL]") }
-	var mu sync.Mutex
-	var toolErr error
-	var calls []evidence.ToolCall
+	p.redact = redact
 	var definitions []map[string]any
 	var allowed []string
 	for _, d := range tools.Definitions() {
@@ -138,25 +186,24 @@ func (s *Session) sendClaudeCode(ctx context.Context, text string) (string, erro
 		case "tools/list":
 			result = map[string]any{"tools": definitions}
 		case "tools/call":
-			var p struct {
+			var params struct {
 				Name      string          `json:"name"`
 				Arguments json.RawMessage `json:"arguments"`
 			}
-			if json.Unmarshal(req.Params, &p) != nil {
+			if json.Unmarshal(req.Params, &params) != nil {
 				rpcErr = map[string]any{"code": -32602, "message": "invalid params"}
 				break
 			}
-			if len(p.Arguments) == 0 {
-				p.Arguments = json.RawMessage(`{}`)
+			if len(params.Arguments) == 0 {
+				params.Arguments = json.RawMessage(`{}`)
 			}
-			output, isError, runErr := s.tools.Run(r.Context(), p.Name, p.Arguments)
-			mu.Lock()
+			p.mu.Lock()
+			output, isError, runErr := s.tools.Run(r.Context(), params.Name, params.Arguments)
 			if runErr != nil {
-				toolErr = errors.New("claude-code tool execution failed")
-			} else {
-				calls = append(calls, evidence.ToolCall{Name: redact(p.Name), Input: redactClaudeArguments(p.Arguments, redact), Result: redact(output), IsError: isError})
+				p.toolErr = errors.New("claude-code tool execution failed")
 			}
-			mu.Unlock()
+			p.calls = append(p.calls, evidence.ToolCall{Turn: p.turn, Name: redact(params.Name), Input: redactClaudeArguments(params.Arguments, redact), Result: redact(output), IsError: isError || runErr != nil})
+			p.mu.Unlock()
 			result = map[string]any{"content": []map[string]string{{"type": "text", "text": output}}, "isError": isError || runErr != nil}
 		default:
 			rpcErr = map[string]any{"code": -32601, "message": "method not found"}
@@ -172,31 +219,74 @@ func (s *Session) sendClaudeCode(ctx context.Context, text string) (string, erro
 	})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return "", fmt.Errorf("claude-code MCP listen: %w", err)
+		return fmt.Errorf("claude-code MCP listen: %w", err)
 	}
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
-	var handlers sync.WaitGroup
-	// Shutdown waits for active requests before the trace is read.
-	handlers.Add(1)
-	go func() { defer handlers.Done(); _ = srv.Serve(ln) }()
-	closeServer := func() { _ = srv.Shutdown(context.Background()); handlers.Wait() }
-	defer closeServer()
+	p.srv = &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, BaseContext: func(net.Listener) context.Context { return processCtx }}
+	p.served = make(chan struct{})
+	go func() { defer close(p.served); _ = p.srv.Serve(ln) }()
+	p.allowed = allowed
 	config, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"shop": map[string]string{"type": "http", "url": "http://" + ln.Addr().String() + path}}})
 	dir, err := os.MkdirTemp("", "inspect-claude-")
 	if err != nil {
-		return "", err
+		return err
 	}
-	defer os.RemoveAll(dir)
-	cmd := a.claudeCommand(ctx, "-p", "--model", ModelID, "--effort", string(Effort), "--system-prompt", fmt.Sprintf(systemPrompt, s.Trace.CustomerID), "--tools", "", "--strict-mcp-config", "--mcp-config", string(config), "--allowedTools", strings.Join(allowed, ","), "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence", "--max-budget-usd", strconv.FormatFloat(remaining, 'f', -1, 64), "--output-format", "stream-json", "--verbose")
+	p.dir = dir
+	cmd := a.claudeCommand(processCtx, "-p", "--model", ModelID, "--effort", string(Effort), "--system-prompt", fmt.Sprintf(systemPrompt, s.Trace.CustomerID), "--tools", "", "--strict-mcp-config", "--mcp-config", string(config), "--allowedTools", strings.Join(allowed, ","), "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence", "--max-budget-usd", strconv.FormatFloat(remaining, 'f', -1, 64), "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
 	cmd.Dir = dir
-	cmd.Stdin = strings.NewReader(text)
+	p.cmd = cmd
+	p.stdin, err = cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return "", err
+		return err
 	}
 	if err = cmd.Start(); err != nil {
-		return "", fmt.Errorf("start Claude Code: %w", err)
+		return fmt.Errorf("start Claude Code: %w", err)
 	}
+	p.scanner = bufio.NewScanner(stdout)
+	p.scanner.Buffer(make([]byte, 64*1024), 64*1024*1024)
+	return nil
+}
+
+func (s *Session) sendClaudeCode(ctx context.Context, text string) (reply string, err error) {
+	if s.cliClosed {
+		return "", errors.New("claude-code conversation is closed after Close or a failed Send")
+	}
+	if s.agent.Usage().CostUSD >= s.agent.maxSpend {
+		return "", ErrSpendLimit
+	}
+	defer func() {
+		if err != nil {
+			_ = s.Close()
+		}
+	}()
+	if s.cli == nil {
+		if err = s.startClaudeCode(ctx); err != nil {
+			return "", err
+		}
+	}
+	p := s.cli
+	p.mu.Lock()
+	p.turn = s.turn
+	p.mu.Unlock()
+	stopped := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() { p.cancel(); _ = p.cmd.Process.Kill(); close(stopped) })
+	defer func() {
+		if !stop() {
+			<-stopped
+		}
+		if ctx.Err() != nil {
+			reply, err = "", ctx.Err()
+			_ = s.Close()
+		}
+	}()
+	if err = json.NewEncoder(p.stdin).Encode(map[string]any{"type": "user", "message": map[string]string{"role": "user", "content": text}}); err != nil {
+		return "", errors.New("claude-code input failed")
+	}
+	redact, allowed, scanner := p.redact, p.allowed, p.scanner
+	a := s.agent
 	var initSeen, resultSeen bool
 	var validation error
 	var final struct {
@@ -212,9 +302,7 @@ func (s *Session) sendClaudeCode(ctx context.Context, text string) (string, erro
 			Creation int64 `json:"cacheCreationInputTokens"`
 		} `json:"modelUsage"`
 	}
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 64*1024), 64*1024*1024)
-	for scanner.Scan() {
+	for !resultSeen && scanner.Scan() {
 		line := scanner.Bytes()
 		var event struct {
 			Type         string
@@ -251,7 +339,7 @@ func (s *Session) sendClaudeCode(ctx context.Context, text string) (string, erro
 				validation = errors.New("claude-code init failed provider isolation validation")
 			}
 		case "assistant":
-			if event.Message.Model != ModelID {
+			if !initSeen || event.Message.Model != ModelID {
 				validation = errors.New("claude-code assistant model mismatch")
 			}
 		case "result":
@@ -262,12 +350,11 @@ func (s *Session) sendClaudeCode(ctx context.Context, text string) (string, erro
 		}
 	}
 	scanErr := scanner.Err()
-	if scanErr != nil {
-		_, _ = io.Copy(io.Discard, stdout)
-	}
-	exitErr := cmd.Wait()
-	closeServer()
-	s.Trace.ToolCalls = append(s.Trace.ToolCalls, calls...)
+	p.mu.Lock()
+	s.Trace.ToolCalls = append(s.Trace.ToolCalls, p.calls...)
+	p.calls = nil
+	toolErr := p.toolErr
+	p.mu.Unlock()
 	if resultSeen {
 		u := evidence.Usage{CostUSD: final.Cost}
 		for model, v := range final.Usage {
@@ -277,6 +364,11 @@ func (s *Session) sendClaudeCode(ctx context.Context, text string) (string, erro
 			u.InputTokens += v.Input + v.Read + v.Creation
 			u.OutputTokens += v.Output
 		}
+		total := u
+		u.InputTokens -= p.previous.InputTokens
+		u.OutputTokens -= p.previous.OutputTokens
+		u.CostUSD -= p.previous.CostUSD
+		p.previous = total
 		add(&s.Trace.Usage, u)
 		a.mu.Lock()
 		add(&a.usage, u)
@@ -286,9 +378,6 @@ func (s *Session) sendClaudeCode(ctx context.Context, text string) (string, erro
 	}
 	if toolErr != nil {
 		return "", toolErr
-	}
-	if exitErr != nil {
-		return "", fmt.Errorf("claude-code exit: %w", exitErr)
 	}
 	if scanErr != nil {
 		return "", errors.New("claude-code stream read failed")

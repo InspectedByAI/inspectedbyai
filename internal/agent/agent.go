@@ -132,10 +132,12 @@ func describe(err error) error {
 
 // Session is one customer's conversation. Send must not be called concurrently.
 type Session struct {
-	cliSent bool
-	agent   *Agent
-	tools   tools.Tools
-	history []anthropic.MessageParam
+	cli       *claudeProcess
+	cliClosed bool
+	turn      int
+	agent     *Agent
+	tools     tools.Tools
+	history   []anthropic.MessageParam
 	// Trace records the conversation. The caller fills in the final state.
 	Trace evidence.Evidence
 }
@@ -149,8 +151,15 @@ func (a *Agent) Start(sessionID, customerID string, t tools.Tools) *Session {
 }
 
 // Send gives the agent a message and returns its reply. After an error the
-// message stays in the trace but the model will not see it again.
+// message stays in the trace but the model will not see it again. A claude-code
+// conversation ends after an error, and later messages fail.
 func (s *Session) Send(ctx context.Context, text string) (string, error) {
+	s.turn = 0
+	for _, m := range s.Trace.Messages {
+		if m.Role == "customer" {
+			s.turn++
+		}
+	}
 	s.Trace.Messages = append(s.Trace.Messages, evidence.Message{Role: "customer", Text: text})
 	if s.agent.cliPath != "" {
 		return s.sendClaudeCode(ctx, text)
@@ -205,7 +214,7 @@ func (s *Session) runTools(ctx context.Context, resp *anthropic.Message) ([]anth
 		if err != nil {
 			return nil, err
 		}
-		s.Trace.ToolCalls = append(s.Trace.ToolCalls, evidence.ToolCall{Name: use.Name, Input: input, Result: result, IsError: isError})
+		s.Trace.ToolCalls = append(s.Trace.ToolCalls, evidence.ToolCall{Turn: s.turn, Name: use.Name, Input: input, Result: result, IsError: isError})
 		results = append(results, anthropic.NewToolResultBlock(use.ID, result, isError))
 	}
 	return results, nil

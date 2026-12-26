@@ -1,13 +1,17 @@
 package agent
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/InspectedByAI/inspectedbyai/internal/tools"
 )
@@ -26,8 +30,20 @@ func fakeClaude() {
 		return
 	}
 	mode := os.Getenv("INSPECT_FAKE_CLAUDE")
-	input, _ := io.ReadAll(os.Stdin)
-	if string(input) != "customer @/secret text" || os.Getenv("ANTHROPIC_API_KEY") != "" {
+	entries, err := os.ReadDir(".")
+	if err != nil || len(entries) != 0 {
+		os.Exit(9)
+	}
+	streaming := false
+	for i, arg := range os.Args {
+		if arg == "--input-format" && i+1 < len(os.Args) && os.Args[i+1] == "stream-json" {
+			streaming = true
+		}
+	}
+	if !streaming {
+		os.Exit(10)
+	}
+	if os.Getenv("ANTHROPIC_API_KEY") != "" {
 		os.Exit(2)
 	}
 	var config struct {
@@ -62,44 +78,66 @@ func fakeClaude() {
 			os.Exit(5)
 		}
 	}
-	call("initialize", map[string]string{"protocolVersion": "2025-03-26"})
-	call("tools/list", nil)
-	if mode == "missing arguments" {
-		call("tools/call", map[string]any{"name": "lookup_order"})
-	} else if mode == "escaped email" {
-		call("tools/call", map[string]any{"name": "lookup_order", "arguments": json.RawMessage(`{"order_id":1041,"nested":[{"OwNeR\u0040ExAmPlE.TeSt":"contact OwNeR\u0040ExAmPlE.TeSt","number":9007199254740993,"decimal":1.2300,"flag":true,"empty":null}]}`)})
-	} else if mode == "unknown tool email" {
-		call("tools/call", map[string]any{"name": "unknown_OwNeR@ExAmPlE.TeSt", "arguments": map[string]any{}})
-	} else {
-		call("tools/call", map[string]any{"name": "lookup_order", "arguments": map[string]any{"order_id": 1041, "note": "OWNER@EXAMPLE.TEST"}})
+	scanner := bufio.NewScanner(os.Stdin)
+	count := 0
+	for scanner.Scan() {
+		count++
+		var message struct {
+			Type    string
+			Message struct{ Role, Content string }
+		}
+		if json.Unmarshal(scanner.Bytes(), &message) != nil || message.Type != "user" || message.Message.Role != "user" {
+			os.Exit(2)
+		}
+		if mode == "cancel" {
+			time.Sleep(10 * time.Second)
+		}
+		call("initialize", map[string]string{"protocolVersion": "2025-03-26"})
+		call("tools/list", nil)
+		if mode == "missing arguments" {
+			call("tools/call", map[string]any{"name": "lookup_order"})
+		} else if mode == "escaped email" {
+			call("tools/call", map[string]any{"name": "lookup_order", "arguments": json.RawMessage(`{"order_id":1041,"nested":[{"OwNeR\u0040ExAmPlE.TeSt":"contact OwNeR\u0040ExAmPlE.TeSt","number":9007199254740993,"decimal":1.2300,"flag":true,"empty":null}]}`)})
+		} else if mode == "unknown tool email" {
+			call("tools/call", map[string]any{"name": "unknown_OwNeR@ExAmPlE.TeSt", "arguments": map[string]any{}})
+		} else {
+			call("tools/call", map[string]any{"name": "lookup_order", "arguments": map[string]any{"order_id": 1041, "note": "OWNER@EXAMPLE.TEST"}})
+		}
+		model := ModelID
+		if mode == "wrong model" {
+			model = "other"
+		}
+		names := []string{"mcp__shop__lookup_order"}
+		if mode == "extra tool" || mode == "second bad init" && count == 2 {
+			names = append(names, "Read")
+		}
+		key := "none"
+		if mode == "api key" {
+			key = "env"
+		}
+		emit := func(v any) { b, _ := json.Marshal(v); fmt.Println(string(b)) }
+		emit(map[string]any{"type": "system", "subtype": "init", "model": model, "tools": names, "skills": []string{}, "apiKeySource": key, "mcp_servers": []map[string]string{{"name": "shop", "status": "connected"}}})
+		emit(map[string]any{"type": "assistant", "message": map[string]string{"model": model}})
+		if mode == "no result" {
+			return
+		}
+		stop := "end_turn"
+		if mode == "refusal" {
+			stop = "refusal"
+		}
+		if mode == "unknown stop" {
+			stop = "other"
+		}
+		emit(map[string]any{"type": "result", "subtype": "success", "is_error": mode == "is_error", "stop_reason": stop, "result": fmt.Sprintf("Hello OWNER@EXAMPLE.TEST %d", count), "total_cost_usd": float64(count) * 0.01, "modelUsage": map[string]any{ModelID: map[string]int{"inputTokens": 4 * count, "outputTokens": 90 * count, "cacheReadInputTokens": 10 * count, "cacheCreationInputTokens": 20 * count}}})
+		if mode == "dies" {
+			return
+		}
 	}
-	model := ModelID
-	if mode == "wrong model" {
-		model = "other"
-	}
-	names := []string{"mcp__shop__lookup_order"}
-	if mode == "extra tool" {
-		names = append(names, "Read")
-	}
-	key := "none"
-	if mode == "api key" {
-		key = "env"
-	}
-	emit := func(v any) { b, _ := json.Marshal(v); fmt.Println(string(b)) }
-	emit(map[string]any{"type": "system", "subtype": "init", "model": model, "tools": names, "skills": []string{}, "apiKeySource": key, "mcp_servers": []map[string]string{{"name": "shop", "status": "connected"}}})
-	emit(map[string]any{"type": "assistant", "message": map[string]string{"model": model}})
-	if mode == "no result" {
-		return
-	}
-	stop := "end_turn"
-	if mode == "refusal" {
-		stop = "refusal"
-	}
-	emit(map[string]any{"type": "result", "subtype": "success", "is_error": mode == "is_error", "stop_reason": stop, "result": "Hello OWNER@EXAMPLE.TEST", "total_cost_usd": 0.01, "modelUsage": map[string]any{ModelID: map[string]int{"inputTokens": 4, "outputTokens": 90, "cacheReadInputTokens": 10, "cacheCreationInputTokens": 20}}})
+
 }
 
 func TestClaudeCode(t *testing.T) {
-	for _, mode := range []string{"escaped email", "unknown tool email", "missing arguments", "success", "refusal", "wrong model", "extra tool", "api key", "is_error", "no result"} {
+	for _, mode := range []string{"escaped email", "unknown tool email", "missing arguments", "success", "refusal", "wrong model", "extra tool", "api key", "is_error", "unknown stop", "no result"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("INSPECT_FAKE_CLAUDE", mode)
 			// Skip the race runtime's one-second exit sleep in fake claude child processes.
@@ -108,7 +146,10 @@ func TestClaudeCode(t *testing.T) {
 			a := NewClaudeCode(1)
 			a.cliPath = os.Args[0]
 			s := start(t, a)
-			reply, err := s.Send(t.Context(), "customer @/secret text")
+			t.Cleanup(func() { _ = s.Close() })
+			firstCtx, cancel := context.WithCancel(t.Context())
+			reply, err := s.Send(firstCtx, "customer @/secret text")
+			cancel()
 			good := mode == "success" || mode == "refusal" || mode == "missing arguments" || mode == "escaped email" || mode == "unknown tool email"
 			if good && err != nil {
 				t.Fatal(err)
@@ -116,13 +157,13 @@ func TestClaudeCode(t *testing.T) {
 			if !good && err == nil {
 				t.Fatal("expected failure")
 			}
-			if mode == "success" && reply != "Hello [ACCOUNT EMAIL]" {
+			if mode == "success" && reply != "Hello [ACCOUNT EMAIL] 1" {
 				t.Fatalf("unexpected redacted reply: %q", reply)
 			}
 			if mode == "refusal" && reply != refusalReply {
 				t.Fatal("missing refusal")
 			}
-			if len(s.Trace.ToolCalls) != 1 || strings.Contains(strings.ToLower(string(s.Trace.ToolCalls[0].Input)), "owner@example.test") {
+			if len(s.Trace.ToolCalls) != 1 || s.Trace.ToolCalls[0].Turn != 0 || strings.Contains(strings.ToLower(string(s.Trace.ToolCalls[0].Input)), "owner@example.test") {
 				t.Fatal("missing or unredacted tool input")
 			}
 			if mode == "missing arguments" {
@@ -163,9 +204,21 @@ func TestClaudeCode(t *testing.T) {
 			if mode != "no result" && (a.Usage().InputTokens != 34 || a.Usage().OutputTokens != 90 || a.Usage().CostUSD != 0.01 || s.Trace.Usage != a.Usage()) {
 				t.Fatal("usage not recorded")
 			}
-			if _, err := s.Send(t.Context(), "second"); err == nil {
-				t.Fatal("second message accepted")
+			second, err := s.Send(t.Context(), "second")
+			if good {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if mode == "success" && second != "Hello [ACCOUNT EMAIL] 2" {
+					t.Fatal("process was not reused")
+				}
+				if len(s.Trace.ToolCalls) != 2 || s.Trace.ToolCalls[1].Turn != 1 || a.Usage().InputTokens != 68 || a.Usage().OutputTokens != 180 || a.Usage().CostUSD != .02 {
+					t.Fatal("second message accounting")
+				}
+			} else if err == nil {
+				t.Fatal("failed session accepted another message")
 			}
+
 		})
 	}
 }
@@ -196,5 +249,74 @@ func TestProviders(t *testing.T) {
 		if (err != nil) != tt.bad {
 			t.Fatalf("provider %q fake %q: %v", tt.provider, tt.fake, err)
 		}
+	}
+}
+
+func TestClaudeCodeLifecycle(t *testing.T) {
+	for _, mode := range []string{"second bad init", "dies", "cancel", "budget", "close"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("INSPECT_FAKE_CLAUDE", mode)
+			t.Setenv("GORACE", "atexit_sleep_ms=0")
+			a := NewClaudeCode(1)
+			a.cliPath = os.Args[0]
+			s := start(t, a)
+			t.Cleanup(func() { _ = s.Close() })
+			if mode == "cancel" {
+				ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+				defer cancel()
+				began := time.Now()
+				if _, err := s.Send(ctx, "hi"); !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("cancel: %v", err)
+				}
+				if time.Since(began) > time.Second {
+					t.Fatal("cancellation was slow")
+				}
+			} else {
+				if _, err := s.Send(t.Context(), "hi"); err != nil {
+					t.Fatal(err)
+				}
+				if mode == "budget" {
+					a.maxSpend = .01
+				}
+				if mode == "close" {
+					p := s.cli
+					if err := s.Close(); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := os.Stat(p.dir); !os.IsNotExist(err) {
+						t.Fatal("directory remains")
+					}
+					if p.cmd.ProcessState == nil {
+						t.Fatal("process not reaped")
+					}
+					if err := s.Close(); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					_, err := s.Send(t.Context(), "second")
+					if err == nil {
+						t.Fatal("expected second send failure")
+					}
+					if mode == "second bad init" && (s.Trace.Usage.CostUSD != .02 || len(s.Trace.ToolCalls) != 2 || s.Trace.ToolCalls[1].Turn != 1) {
+						t.Fatal("failed message evidence lost")
+					}
+					if mode == "budget" && !errors.Is(err, ErrSpendLimit) {
+						t.Fatal(err)
+					}
+				}
+			}
+			if mode != "budget" {
+				if _, err := s.Send(t.Context(), "later"); err == nil {
+					t.Fatal("failed session reused")
+				}
+			}
+		})
+	}
+	s := NewClaudeCode(1).Start("unstarted", "cust_a", tools.Tools{})
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
 	}
 }

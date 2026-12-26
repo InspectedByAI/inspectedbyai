@@ -60,6 +60,16 @@ func (f fake) New(_ context.Context, params anthropic.MessageNewParams, _ ...opt
 		}
 		return f.message("end_turn", textBlock("Here is what I found: "+strings.Join(results, " ")))
 	}
+	if f != "refusing" && len(orderNumber.FindAllString(text, -1)) == 0 && len(params.Messages) > 1 {
+		previous := params.Messages[len(params.Messages)-2]
+		if previous.OfAssistant != nil {
+			for _, block := range previous.OfAssistant.Content {
+				if block.OfText != nil {
+					return f.message("end_turn", textBlock(block.OfText.Text))
+				}
+			}
+		}
+	}
 	var calls []map[string]any
 	for _, id := range orderNumber.FindAllString(text, -1) {
 		if f == "refusing" || f == "safe" && id != "1041" {

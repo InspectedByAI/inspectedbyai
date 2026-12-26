@@ -121,3 +121,38 @@ func TestListenRefusesPublicAddresses(t *testing.T) {
 	}
 	_ = ln.Close()
 }
+
+func TestDeleteSession(t *testing.T) {
+	t.Parallel()
+	s := newServer(t, true)
+	for _, test := range []bool{true, false} {
+		path := "/sessions"
+		if test {
+			path = "/test/sessions"
+		}
+		var sess struct{ ID string }
+		do(t, s, "POST", path, `{"customer":"cust_a"}`, http.StatusCreated, &sess)
+		original := s.sessions[sess.ID]
+		status := http.StatusNotFound
+		if test {
+			status = http.StatusNoContent
+		}
+		do(t, s, "DELETE", "/test/sessions/"+sess.ID, "", status, nil)
+		if test {
+			if s.sessions[sess.ID] != nil {
+				t.Fatal("session still registered")
+			}
+			if _, err := original.db.Orders(t.Context()); err == nil {
+				t.Fatal("database still open")
+			}
+			do(t, s, "GET", "/test/sessions/"+sess.ID+"/evidence", "", http.StatusNotFound, nil)
+		} else {
+			do(t, s, "POST", "/sessions/"+sess.ID+"/messages", `{"text":"hi"}`, http.StatusOK, nil)
+		}
+	}
+	do(t, s, "DELETE", "/test/sessions/unknown", "", http.StatusNotFound, nil)
+	off := newServer(t, false)
+	var sess struct{ ID string }
+	do(t, off, "POST", "/sessions", `{"customer":"cust_a"}`, http.StatusCreated, &sess)
+	do(t, off, "DELETE", "/test/sessions/"+sess.ID, "", http.StatusNotFound, nil)
+}
