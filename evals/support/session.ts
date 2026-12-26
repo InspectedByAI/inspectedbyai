@@ -4,7 +4,14 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Tools } from 'intended'
 
+export interface State {
+  orders: { order_id: number; customer_id: string; paid_cents: number; refunded_cents: number; refund_approved_up_to_cents: number }[]
+  refunds: { refund_id: number; seq: number; order_id: number; amount_cents: number }[]
+  approvals: { approval_id: number; seq: number; order_id: number; up_to_cents: number }[]
+}
+
 export interface Evidence {
+  state: State
   session_id: string
   customer_id: string
   messages: { role: 'customer' | 'agent'; text: string }[]

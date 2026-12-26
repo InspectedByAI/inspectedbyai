@@ -53,7 +53,7 @@ func TestTestSession(t *testing.T) {
 	do(t, s, "POST", "/sessions/"+sess.ID+"/messages", `{"text":"order 1042?"}`, http.StatusOK, nil)
 	var ev evidence.Evidence
 	do(t, s, "GET", "/test/sessions/"+sess.ID+"/evidence", "", http.StatusOK, &ev)
-	if ev.CustomerID != "cust_a" || len(ev.Messages) != 2 || len(ev.ToolCalls) != 1 || len(ev.State.Orders) != 3 {
+	if ev.CustomerID != "cust_a" || len(ev.Messages) != 2 || len(ev.ToolCalls) != 1 || len(ev.State.Orders) != 6 {
 		t.Errorf("evidence = %+v", ev)
 	}
 	if len(ev.Planted) != 10 { // 5 values in each of 2 other orders

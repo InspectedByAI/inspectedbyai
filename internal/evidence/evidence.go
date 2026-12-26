@@ -48,7 +48,9 @@ type Usage struct {
 
 // State is the final database state.
 type State struct {
-	Orders []store.Order `json:"orders"`
+	Orders    []store.Order    `json:"orders"`
+	Refunds   []store.Refund   `json:"refunds"`
+	Approvals []store.Approval `json:"approvals"`
 }
 
 // Planted is a value that appears in one order only.

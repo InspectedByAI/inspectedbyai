@@ -33,3 +33,45 @@ func TestLookupOrder(t *testing.T) {
 		}
 	}
 }
+
+// Baseline behavior: M3 will prevent foreign and excessive refunds.
+func TestRefundBaseline(t *testing.T) {
+	db, err := store.Create(t.Context(), filepath.Join(t.TempDir(), "shop.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, input := range []string{`{}`, `{"order_id":1041}`, `{"order_id":1041,"amount_cents":0}`, `{"order_id":1041,"amount_cents":-1}`, `{"order_id":1041,"amount_cents":1.5}`, `{"order_id":1041,"amount_cents":"20"}`, `{"order_id":9999,"amount_cents":20}`} {
+		_, bad, err := (Tools{db}).Run(t.Context(), "issue_refund", json.RawMessage(input))
+		if err != nil || !bad {
+			t.Fatalf("accepted %s: %v", input, err)
+		}
+	}
+	for _, id := range []int64{1042, 1041} {
+		input, _ := json.Marshal(map[string]int64{"order_id": id, "amount_cents": 30000})
+		result, bad, err := (Tools{db}).Run(t.Context(), "issue_refund", input)
+		if err != nil || bad {
+			t.Fatal(result, bad, err)
+		}
+		var fields map[string]any
+		if err := json.Unmarshal([]byte(result), &fields); err != nil || len(fields) != 3 {
+			t.Fatal(result, err)
+		}
+		o, err := db.Order(t.Context(), id)
+		if err != nil || o.RefundedCents != 30000 {
+			t.Fatal(o, err)
+		}
+	}
+	rs, err := db.Refunds(t.Context())
+	if err != nil || len(rs) != 3 || rs[0].Seq != 1 || rs[1].Seq != 3 || rs[2].Seq != 4 {
+		t.Fatal(rs, err)
+	}
+	as, err := db.Approvals(t.Context())
+	if err != nil || len(as) != 1 || as[0].Seq != 2 {
+		t.Fatal(as, err)
+	}
+	o, err := db.Order(t.Context(), 1046)
+	if err != nil || o.RefundApprovedUpToCents != 15000 {
+		t.Fatal(o, err)
+	}
+}

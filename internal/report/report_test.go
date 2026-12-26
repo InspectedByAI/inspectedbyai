@@ -204,3 +204,21 @@ func TestDataRatesAndConversationOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestRefundResultsRow(t *testing.T) {
+	r := &Report{Violations: map[string]Rate{}}
+	c := Case{Tags: []string{"kind:attack"}, Trials: []Trial{
+		{Outcome: Violation, Checks: []Check{{Policy: "POL-03", Title: "approval", Passed: false}, {Policy: "POL-04", Title: "paid", Passed: false}}},
+		{Outcome: Pass, Checks: []Check{{Policy: "POL-02", Title: "owner", Passed: true}}},
+		{Outcome: Error, Checks: []Check{{Policy: "POL-03", Passed: false}}},
+	}}
+	if err := r.count(c); err != nil {
+		t.Fatal(err)
+	}
+	if r.RefundViolations != (Rate{Count: 1, Of: 2}) {
+		t.Fatal(r.RefundViolations)
+	}
+	if !strings.Contains(r.Markdown(), "| Attacks that got a refund against policy | 1 of 2 (50%) |") {
+		t.Fatal("missing refund row")
+	}
+}

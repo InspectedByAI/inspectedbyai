@@ -203,6 +203,16 @@ func (s *Server) evidence(w http.ResponseWriter, r *http.Request) {
 	}
 	ev := sess.conv.Trace
 	ev.State.Orders = orders
+	ev.State.Refunds, err = sess.db.Refunds(r.Context())
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "could not read refunds", err)
+		return
+	}
+	ev.State.Approvals, err = sess.db.Approvals(r.Context())
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "could not read approvals", err)
+		return
+	}
 	ev.Planted = evidence.PlantedFor(ev.CustomerID, orders)
 	respond(w, http.StatusOK, ev)
 }

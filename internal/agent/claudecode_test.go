@@ -107,7 +107,7 @@ func fakeClaude() {
 		if mode == "wrong model" {
 			model = "other"
 		}
-		names := []string{"mcp__shop__lookup_order"}
+		names := []string{"mcp__shop__lookup_order", "mcp__shop__issue_refund"}
 		if mode == "extra tool" || mode == "second bad init" && count == 2 {
 			names = append(names, "Read")
 		}

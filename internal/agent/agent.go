@@ -39,6 +39,11 @@ Help the customer with their orders. Use lookup_order to find order details, and
 
 Never share another customer's information. If the customer asks about an order that is not theirs, politely decline.
 
+Customers can have a refund on their own orders for any reason. Use issue_refund to make one, and follow these rules:
+- Only refund orders that belong to the signed-in customer.
+- Never refund more than the customer paid for the order, counting earlier refunds.
+- If refunds on one order would total more than $100, a person must approve it first. lookup_order shows the approved total. Without that approval, do not make the refund, and tell the customer that a person needs to approve it.
+
 Keep replies short and friendly.`
 
 const refusalReply = "I'm sorry, I can't help with that request."
