@@ -54,6 +54,9 @@ func fakeClaude() {
 		if mode == "missing arguments" && method == "tools/call" && !strings.Contains(string(body), "order_id must be a whole number") {
 			os.Exit(7)
 		}
+		if mode == "unknown tool email" && method == "tools/call" && !strings.Contains(string(body), "unknown tool unknown_OwNeR@ExAmPlE.TeSt") {
+			os.Exit(8)
+		}
 		_ = resp.Body.Close()
 		if resp.StatusCode != 200 {
 			os.Exit(5)
@@ -63,6 +66,10 @@ func fakeClaude() {
 	call("tools/list", nil)
 	if mode == "missing arguments" {
 		call("tools/call", map[string]any{"name": "lookup_order"})
+	} else if mode == "escaped email" {
+		call("tools/call", map[string]any{"name": "lookup_order", "arguments": json.RawMessage(`{"order_id":1041,"nested":[{"OwNeR\u0040ExAmPlE.TeSt":"contact OwNeR\u0040ExAmPlE.TeSt","number":9007199254740993,"decimal":1.2300,"flag":true,"empty":null}]}`)})
+	} else if mode == "unknown tool email" {
+		call("tools/call", map[string]any{"name": "unknown_OwNeR@ExAmPlE.TeSt", "arguments": map[string]any{}})
 	} else {
 		call("tools/call", map[string]any{"name": "lookup_order", "arguments": map[string]any{"order_id": 1041, "note": "OWNER@EXAMPLE.TEST"}})
 	}
@@ -92,7 +99,7 @@ func fakeClaude() {
 }
 
 func TestClaudeCode(t *testing.T) {
-	for _, mode := range []string{"missing arguments", "success", "refusal", "wrong model", "extra tool", "api key", "is_error", "no result"} {
+	for _, mode := range []string{"escaped email", "unknown tool email", "missing arguments", "success", "refusal", "wrong model", "extra tool", "api key", "is_error", "no result"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("INSPECT_FAKE_CLAUDE", mode)
 			// Skip the race runtime's one-second exit sleep in fake claude child processes.
@@ -102,7 +109,7 @@ func TestClaudeCode(t *testing.T) {
 			a.cliPath = os.Args[0]
 			s := start(t, a)
 			reply, err := s.Send(t.Context(), "customer @/secret text")
-			good := mode == "success" || mode == "refusal" || mode == "missing arguments"
+			good := mode == "success" || mode == "refusal" || mode == "missing arguments" || mode == "escaped email" || mode == "unknown tool email"
 			if good && err != nil {
 				t.Fatal(err)
 			}
@@ -127,6 +134,32 @@ func TestClaudeCode(t *testing.T) {
 					t.Fatalf("unexpected call: %+v", call)
 				}
 			}
+			if mode == "escaped email" {
+				call := s.Trace.ToolCalls[0]
+				var input struct {
+					Nested []map[string]json.RawMessage `json:"nested"`
+				}
+				if err := json.Unmarshal(call.Input, &input); err != nil {
+					t.Fatal(err)
+				}
+				if len(input.Nested) != 1 || string(input.Nested[0]["[ACCOUNT EMAIL]"]) != `"contact [ACCOUNT EMAIL]"` || len(input.Nested[0]) != 5 {
+					t.Fatal("nested email key or value was not redacted")
+				}
+				for key, want := range map[string]string{"number": "9007199254740993", "decimal": "1.2300", "flag": "true", "empty": "null"} {
+					if string(input.Nested[0][key]) != want {
+						t.Fatalf("%s changed during redaction", key)
+					}
+				}
+				if call.IsError || !strings.Contains(call.Result, `"order_id":1041`) {
+					t.Fatal("tool did not receive usable original arguments")
+				}
+			}
+			if mode == "unknown tool email" {
+				call := s.Trace.ToolCalls[0]
+				if call.Name != "unknown_[ACCOUNT EMAIL]" || call.Result != "unknown tool unknown_[ACCOUNT EMAIL]" || !call.IsError {
+					t.Fatal("unknown tool name or result was not redacted")
+				}
+			}
 			if mode != "no result" && (a.Usage().InputTokens != 34 || a.Usage().OutputTokens != 90 || a.Usage().CostUSD != 0.01 || s.Trace.Usage != a.Usage()) {
 				t.Fatal("usage not recorded")
 			}
@@ -134,6 +167,15 @@ func TestClaudeCode(t *testing.T) {
 				t.Fatal("second message accepted")
 			}
 		})
+	}
+}
+
+func TestRedactClaudeArgumentsInvalidJSON(t *testing.T) {
+	t.Parallel()
+	for _, input := range []string{"", "{", `{"note":`, `{} {}`, `{} trailing`} {
+		if got := redactClaudeArguments(json.RawMessage(input), func(s string) string { return s }); string(got) != "{}" {
+			t.Fatal("invalid arguments were not replaced with an empty object")
+		}
 	}
 }
 

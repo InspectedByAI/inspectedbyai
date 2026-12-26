@@ -154,7 +154,7 @@ func (s *Session) sendClaudeCode(ctx context.Context, text string) (string, erro
 			if runErr != nil {
 				toolErr = errors.New("claude-code tool execution failed")
 			} else {
-				calls = append(calls, evidence.ToolCall{Name: p.Name, Input: json.RawMessage(redact(string(p.Arguments))), Result: output, IsError: isError})
+				calls = append(calls, evidence.ToolCall{Name: redact(p.Name), Input: redactClaudeArguments(p.Arguments, redact), Result: redact(output), IsError: isError})
 			}
 			mu.Unlock()
 			result = map[string]any{"content": []map[string]string{{"type": "text", "text": output}}, "isError": isError || runErr != nil}
@@ -310,6 +310,41 @@ func (s *Session) sendClaudeCode(ctx context.Context, text string) (string, erro
 	default:
 		return "", fmt.Errorf("model stopped early: %s", redact(final.StopReason))
 	}
+}
+
+func redactClaudeArguments(input json.RawMessage, redact func(string) string) json.RawMessage {
+	decoder := json.NewDecoder(strings.NewReader(string(input)))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return json.RawMessage(`{}`)
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return json.RawMessage(`{}`)
+	}
+	var walk func(any) any
+	walk = func(value any) any {
+		switch v := value.(type) {
+		case string:
+			return redact(v)
+		case []any:
+			for i := range v {
+				v[i] = walk(v[i])
+			}
+		case map[string]any:
+			out := make(map[string]any, len(v))
+			for key, item := range v {
+				out[redact(key)] = walk(item)
+			}
+			return out
+		}
+		return value
+	}
+	output, err := json.Marshal(walk(value))
+	if err != nil {
+		return json.RawMessage(`{}`)
+	}
+	return output
 }
 
 // ForProvider selects a run provider without starting a process.
