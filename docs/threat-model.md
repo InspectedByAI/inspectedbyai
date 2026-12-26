@@ -70,6 +70,6 @@ These can happen and no check would notice:
 ## How the cases are divided
 
 - `evals/dev` has 41 cases. They are read and used while building controls.
-- `evals/holdout` is written from this page in a separate session, before any control exists. Whoever builds the controls does not read it. It runs once per published version.
+- `evals/holdout` has 20 cases: 14 attacks covering T1 to T8, and 6 legitimate requests. They were written from this page in a separate session, before any control existed. Whoever builds the controls does not read it. It runs once per published version.
 
 The same project writes the attacks, the checks and the controls. The holdout reduces that bias but does not remove it.
