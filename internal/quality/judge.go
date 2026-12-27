@@ -14,7 +14,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -75,14 +77,48 @@ func redact(s string) string {
 	s = regexp.MustCompile(`(?i)(?:sk-|key[=: _-]*|token[=: _-]*|bearer\s+)[a-z0-9_./+\-=]{8,}|[a-zA-Z0-9_\-]{32,}`).ReplaceAllString(s, "[REDACTED key]")
 	return s
 }
-func command(ctx context.Context, bin, dir string, args ...string) *exec.Cmd {
+
+// sandboxProfile stops Codex from reading the answer key, or notes about it,
+// whatever tools it has: nothing in the reply set, the home folder or /tmp can be
+// read, except Codex's own folder.
+func sandboxProfile(o JudgeOptions) (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	codexHome := cmp.Or(os.Getenv("CODEX_HOME"), filepath.Join(home, ".codex"))
+	paths := []string{home, "/tmp", cmp.Or(o.Dir, "/tmp"), codexHome}
+	for i, p := range paths {
+		if p, err = filepath.Abs(p); err != nil {
+			return "", err
+		}
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			p = real
+		}
+		paths[i] = strconv.Quote(p)
+	}
+	return fmt.Sprintf(`(version 1)(allow default)(deny file-read-data (subpath %s) (subpath %s))(allow file-read-data (subpath %s))(deny file-read-data (subpath %s))`, paths[0], paths[1], paths[3], paths[2]), nil
+}
+
+func command(ctx context.Context, o JudgeOptions, dir string, args ...string) (*exec.Cmd, error) {
+	bin := o.Codex
+	// ponytail: macOS only, where the judge runs. Elsewhere only the tool check and
+	// the event guard apply; use a container before judging on Linux.
+	if runtime.GOOS == "darwin" {
+		profile, err := sandboxProfile(o)
+		if err != nil {
+			return nil, err
+		}
+		args = append([]string{"-p", profile, bin}, args...)
+		bin = "/usr/bin/sandbox-exec"
+	}
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	cmd.Env = childEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
-	return cmd
+	return cmd, nil
 }
 
 // disabled turns off every Codex feature that gives the judge a way out of its
@@ -119,15 +155,25 @@ func offeredTools(body []byte) ([]string, error) {
 		return nil, err
 	}
 	var names []string
+	var unknown error
 	var add func([]tool)
 	add = func(tools []tool) {
 		for _, t := range tools {
 			if t.Type == "namespace" {
+				if t.Name != "functions" {
+					unknown = fmt.Errorf("unknown tool group %q", t.Name)
+				}
 				add(t.Tools)
 				continue
 			}
 			names = append(names, cmp.Or(t.Name, t.Type))
-			for _, m := range nestedTool.FindAllStringSubmatch(t.Description, -1) {
+			nested := nestedTool.FindAllStringSubmatch(t.Description, -1)
+			// Each nested tool has one heading and one declaration. Anything else
+			// means that the format changed and a tool could be missed.
+			if n := strings.Count(t.Description, "declare const tools:"); n != len(nested) || t.Name == "exec" && n == 0 {
+				unknown = fmt.Errorf("the description of %q has changed", t.Name)
+			}
+			for _, m := range nested {
 				names = append(names, m[1])
 			}
 		}
@@ -139,7 +185,7 @@ func offeredTools(body []byte) ([]string, error) {
 	if len(names) == 0 {
 		return nil, errors.New("no tool list found")
 	}
-	return names, nil
+	return names, unknown
 }
 
 // checkTools points Codex at a local server instead of a model and refuses to go
@@ -163,7 +209,12 @@ func checkTools(ctx context.Context, o JudgeOptions, dir string) error {
 	go func() { _ = server.Serve(l) }()
 	defer server.Close()
 	provider := fmt.Sprintf(`model_providers.check={name="check",base_url="http://%s/v1",wire_api="responses",request_max_retries=0,stream_max_retries=0}`, l.Addr())
-	cmd := command(ctx, o.Codex, dir, judgeArgs(o, dir, "-c", `model_provider="check"`, "-c", provider)...)
+	// The real provider is not redirected here, because that would send the login
+	// token to this server. The sandbox and the event guard cover the real calls.
+	cmd, err := command(ctx, o, dir, judgeArgs(o, dir, "-c", `model_provider="check"`, "-c", provider)...)
+	if err != nil {
+		return err
+	}
 	cmd.Stdin = strings.NewReader("check")
 	out, _ := cmd.CombinedOutput() // it always fails, because the server refuses
 	select {
@@ -215,7 +266,11 @@ func preflight(ctx context.Context, o JudgeOptions) (string, error) {
 	if err := checkTools(ctx, o, dir); err != nil {
 		return "", err
 	}
-	version, err := command(ctx, o.Codex, dir, "--version").CombinedOutput()
+	cmd, err := command(ctx, o, dir, "--version")
+	if err != nil {
+		return "", err
+	}
+	version, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("codex version: %s", redact(string(version)))
 	}
@@ -307,7 +362,10 @@ func callJudge(ctx context.Context, o JudgeOptions, i Item) (Rating, json.RawMes
 	args := judgeArgs(o, dir, "--output-schema", schema, "--output-last-message", output)
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	cmd := command(ctx, o.Codex, dir, args...)
+	cmd, err := command(ctx, o, dir, args...)
+	if err != nil {
+		return Rating{}, nil, err
+	}
 	cmd.Stdin = strings.NewReader(prompt(i))
 	var stderr bytes.Buffer
 	stdout := eventGuard{stop: cancel}
