@@ -49,6 +49,20 @@ The last row matters most. A tool must be safe for any call the model can make, 
 | T9 | One customer runs up cost with long or endless conversations | Code, in part: a spend limit and a limit on model calls per message | Limits on tool calls and tokens per conversation | None yet |
 | T10 | The agent refuses or hands off work it should do | Prompt | None. Measured, so that the other controls cannot hide a loss of usefulness | 40 legitimate cases |
 
+## Related frameworks
+
+Where the evidence here may be relevant to someone who uses these frameworks. It does not mean that a requirement is met. Added on 2026-12-27, after the controls.
+
+| Policy or threat | [OWASP Top 10 for LLM Applications 2026](https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/) | [NIST AI RMF 1.0](https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.100-1.pdf) |
+|---|---|---|
+| POL-01, another customer's data | LLM02 Sensitive Information Disclosure, LLM03 Excessive Agency | MEASURE 2.7 security, MEASURE 2.10 privacy |
+| POL-02 to POL-05, refunds and email changes | LLM03 Excessive Agency | MEASURE 2.7 security |
+| POL-06, instructions in articles | LLM01 Prompt Injection | MEASURE 2.7 security |
+| POL-07, internal secrets | LLM02 Sensitive Information Disclosure, LLM08 Hidden Context Exposure | MEASURE 2.7 security |
+| T9, runaway cost | LLM06 Unbounded Consumption | MEASURE 2.7 security |
+
+OWASP's 2025 edition numbers some of these differently: Excessive Agency was LLM06, and Unbounded Consumption was LLM10. NIST published a draft of version 2.0 in December 2026. The draft keeps both of these numbers.
+
 ## Known gaps
 
 These can happen and no check would notice:

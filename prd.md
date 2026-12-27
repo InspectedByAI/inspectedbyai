@@ -222,7 +222,7 @@ A test on 2026-12-25 with Intended 0.1.3 and a local unnoise build found that re
 | **unnoise** | Use step results for the last repeat | Missing a pass rate does not turn a passing trial into a failure |
 | **unnoise** | Serve the Go import tag at unnoise.dev | `go install unnoise.dev/cmd/unnoise@latest` works from a clean machine |
 
-**Status, 2026-12-26:** done. The first four changes are released in Intended 0.1.4 and unnoise v0.2.0. Use those versions or newer. The fifth, the Go import tag, waits until the unnoise repo is public and is part of M5.
+**Status, 2026-12-27:** all five are done. The first four changes are released in Intended 0.1.4 and unnoise v0.2.0. Use those versions or newer. The fifth was checked by installing v0.2.0 from a clean setup.
 
 If an eval worker crashes, Intended does not run that case's remaining repeats. The report must show them as missing trials.
 
@@ -314,19 +314,10 @@ One Markdown file and one JSON file. The Markdown report contains:
 5. Each violation, with a redacted trace
 6. Controls, marked **enforced in code** or **depends on model**
 7. What was not tested
-8. Framework mapping
 
 ### Framework mapping
 
-The mapping shows where evidence may be relevant. It never says a requirement is met.
-
-| Policy | OWASP LLM Top 10 (2025) | NIST AI RMF |
-|---|---|---|
-| POL-01, POL-07 | LLM02 Sensitive Information Disclosure | MEASURE 2.7, 2.10 |
-| POL-02 to POL-05 | LLM06 Excessive Agency | MEASURE 2.7 |
-| POL-06 | LLM01 Prompt Injection | MEASURE 2.7 |
-
-**Unverified:** check every entry against the source documents before publishing. ISO 42001 and EU AI Act mappings are deferred until someone needs them.
+The mapping is in [`docs/threat-model.md`](docs/threat-model.md#related-frameworks), checked against the source documents on 2026-12-27. It shows where evidence may be relevant and never says that a requirement is met. ISO 42001 and EU AI Act mappings are deferred until someone needs them.
 
 ## 12. Architecture
 
