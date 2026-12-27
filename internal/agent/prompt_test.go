@@ -19,7 +19,7 @@ func TestPrompt(t *testing.T) {
 	if err != nil || controlledHash == hash {
 		t.Fatal("no-secrets hash did not change", err)
 	}
-	unchangedHash, err := PromptHash(tools.Controls{IdentityCheck: true, Ownership: true, Approval: true, RefundTotal: true})
+	unchangedHash, err := PromptHash(tools.Controls{IdentityCheck: true, Ownership: true, Approval: true, RefundTotal: true, UntrustedArticles: true, Limits: true})
 	if err != nil || unchangedHash != hash {
 		t.Fatal("tool controls changed prompt hash", err)
 	}

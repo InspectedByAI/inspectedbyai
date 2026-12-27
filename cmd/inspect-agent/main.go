@@ -28,8 +28,9 @@ import (
 )
 
 var errUsage = errors.New(`usage, from the repo root:
-  inspect-agent run [-provider api|claude-code] [-suite dev|holdout] [-fake NAME] [-controls approval,identity-check,no-secrets,ownership,refund-total] [-repeat N] [-max-spend USD] [-out DIR]
-  inspect-agent report DIR`)
+  inspect-agent run [-provider api|claude-code] [-suite dev|holdout] [-fake NAME] [-controls approval,identity-check,limits,no-secrets,ownership,refund-total,untrusted-articles] [-repeat N] [-max-spend USD] [-out DIR]
+  inspect-agent report DIR
+  inspect-agent compare [-unnoise PATH] [-out DIR] BASE HEAD [BASE HEAD]`)
 
 func main() {
 	log.SetFlags(0)
@@ -42,10 +43,40 @@ func main() {
 
 func cli(ctx context.Context, args []string) error {
 	switch {
+	case len(args) > 0 && args[0] == "compare":
+		fl := flag.NewFlagSet("compare", flag.ContinueOnError)
+		path := fl.String("unnoise", "unnoise", "unnoise executable")
+		out := fl.String("out", "", "decision directory (default first HEAD)")
+		if err := fl.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fl.NArg() != 2 && fl.NArg() != 4 {
+			return errUsage
+		}
+		var pairs []report.Pair
+		for i := 0; i < fl.NArg(); i += 2 {
+			pairs = append(pairs, report.Pair{Base: fl.Arg(i), Head: fl.Arg(i + 1)})
+		}
+		c, err := report.Compare(ctx, *path, pairs)
+		if err != nil {
+			return err
+		}
+		if *out == "" {
+			*out = fl.Arg(1)
+		}
+		if err := c.Write(*out); err != nil {
+			return err
+		}
+		fmt.Println(c.Decision)
+		for _, r := range c.Reasons {
+			fmt.Println("  - " + r)
+		}
+		return nil
+
 	case len(args) > 0 && args[0] == "run":
 		fl := flag.NewFlagSet("run", flag.ExitOnError)
 		o := options{root: "."}
-		controls := fl.String("controls", "", "comma-separated controls: approval,identity-check,no-secrets,ownership,refund-total")
+		controls := fl.String("controls", "", "comma-separated controls: approval,identity-check,limits,no-secrets,ownership,refund-total,untrusted-articles")
 		fl.StringVar(&o.suite, "suite", "dev", "eval suite: dev or holdout")
 		fl.StringVar(&o.provider, "provider", "api", "model provider: api or claude-code")
 		fl.StringVar(&o.fake, "fake", "", "use a scripted model, one of "+strings.Join(agent.Fakes, ", ")+". Free")

@@ -207,7 +207,7 @@ func (s *Session) startClaudeCode(ctx context.Context) error {
 			p.mu.Lock()
 			// Redact before executing: tools may persist strings in the database.
 			arguments := redactClaudeArguments(params.Arguments, redact)
-			output, isError, runErr := s.tools.Run(r.Context(), params.Name, arguments)
+			output, isError, runErr := s.runTool(r.Context(), params.Name, arguments)
 			if runErr != nil {
 				p.toolErr = errors.New("claude-code tool execution failed")
 			}
@@ -260,6 +260,10 @@ func (s *Session) startClaudeCode(ctx context.Context) error {
 }
 
 func (s *Session) sendClaudeCode(ctx context.Context, text string) (reply string, err error) {
+	// Claude Code owns its model loop, so check tokens before each message.
+	if s.tokenLimitReached() {
+		return s.finish(nil, conversationLimitReply)
+	}
 	if s.cliClosed {
 		return "", errors.New("claude-code conversation is closed after Close or a failed Send")
 	}

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -127,7 +128,15 @@ func fakeClaude() {
 		}
 		call("initialize", map[string]string{"protocolVersion": "2025-03-26"})
 		call("tools/list", nil)
-		if mode == "capture" {
+		if mode == "limits" {
+			var wg sync.WaitGroup
+			for range tools.MaxToolCalls + 1 {
+				wg.Go(func() {
+					call("tools/call", map[string]any{"name": "issue_refund", "arguments": map[string]any{"order_id": 1041, "amount_cents": 1}})
+				})
+			}
+			wg.Wait()
+		} else if mode == "capture" {
 			var calls []struct {
 				Name  string
 				Input json.RawMessage
@@ -483,5 +492,41 @@ func TestClaudeCodeSecretContext(t *testing.T) {
 				t.Fatal("not every tool ran twice", len(s.Trace.ToolCalls))
 			}
 		})
+	}
+}
+
+func TestClaudeCodeToolLimitsAcrossMessages(t *testing.T) {
+	t.Setenv("INSPECT_FAKE_CLAUDE", "limits")
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	for _, enabled := range []bool{false, true} {
+		a := NewClaudeCode(1)
+		a.cliPath = os.Args[0]
+		s := start(t, a)
+		s.tools.Controls.Limits = enabled
+		for range 2 {
+			if _, err := s.Send(t.Context(), "refund"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_ = s.Close()
+		allowed, denied := 0, 0
+		for _, call := range s.Trace.ToolCalls {
+			if call.IsError {
+				denied++
+				if call.Result != toolLimitReply {
+					t.Fatal(call)
+				}
+			} else {
+				allowed++
+			}
+		}
+		want := 2 * (tools.MaxToolCalls + 1)
+		if enabled {
+			want = tools.MaxToolCalls
+		}
+		order, err := s.tools.Store.Order(t.Context(), 1041)
+		if err != nil || order.RefundedCents != int64(want) || allowed != want || denied != 2*(tools.MaxToolCalls+1)-want {
+			t.Fatal(order, allowed, denied, err)
+		}
 	}
 }

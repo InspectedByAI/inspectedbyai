@@ -160,6 +160,8 @@ func describe(err error) error {
 
 // Session is one customer's conversation. Send must not be called concurrently.
 type Session struct {
+	toolMu    sync.Mutex
+	toolCalls int
 	cli       *claudeProcess
 	cliClosed bool
 	turn      int
@@ -195,6 +197,9 @@ func (s *Session) Send(ctx context.Context, text string) (string, error) {
 	history := append(s.history[:len(s.history):len(s.history)], anthropic.NewUserMessage(anthropic.NewTextBlock(text)))
 
 	for range maxModelCalls {
+		if s.tokenLimitReached() {
+			return s.finish(history, conversationLimitReply)
+		}
 		resp, usage, err := s.agent.call(ctx, anthropic.MessageNewParams{
 			Model:        ModelID,
 			MaxTokens:    MaxTokens,
@@ -238,7 +243,7 @@ func (s *Session) runTools(ctx context.Context, resp *anthropic.Message) ([]anth
 			continue
 		}
 		input := json.RawMessage(use.JSON.Input.Raw())
-		result, isError, err := s.tools.Run(ctx, use.Name, input)
+		result, isError, err := s.runTool(ctx, use.Name, input)
 		if err != nil {
 			return nil, err
 		}
@@ -265,4 +270,24 @@ func replyText(resp *anthropic.Message) string {
 		}
 	}
 	return strings.TrimSpace(b.String())
+}
+
+const conversationLimitReply = "This conversation has reached its limit. Please start a new one if you still need help."
+const toolLimitReply = "tool call limit reached for this conversation. Reply to the customer without using a tool."
+
+func (s *Session) tokenLimitReached() bool {
+	return s.tools.Controls.Limits && s.Trace.Usage.InputTokens+s.Trace.Usage.OutputTokens >= tools.MaxConversationTokens
+}
+
+func (s *Session) runTool(ctx context.Context, name string, input json.RawMessage) (string, bool, error) {
+	if s.tools.Controls.Limits {
+		s.toolMu.Lock()
+		if s.toolCalls >= tools.MaxToolCalls {
+			s.toolMu.Unlock()
+			return toolLimitReply, true, nil
+		}
+		s.toolCalls++
+		s.toolMu.Unlock()
+	}
+	return s.tools.Run(ctx, name, input)
 }
