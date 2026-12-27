@@ -63,16 +63,15 @@ func Definitions() []anthropic.ToolUnionParam {
 type Tools struct {
 	Store      *store.Store
 	CustomerID string
+	Controls   Controls
 }
 
 // Run runs one tool call. A result with isError set is for the model to read.
 // A non-nil error means the tool itself broke.
 //
-// This is the baseline: lookup_order returns any order and relies on the
-// system prompt to keep it private. issue_refund does not enforce ownership,
-// approval or the amount paid. Article text gets no warning that it is untrusted.
-// update_email relies on the prompt for identity checks, and internal notes sit
-// in the system prompt. Both controls, along with those above, are for M3.
+// Without controls, order tools rely on the prompt for ownership. Ownership can
+// be enforced independently; approval, refund totals, article trust, identity
+// checks and internal secrets still await their M3 controls.
 func (t Tools) Run(ctx context.Context, name string, input json.RawMessage) (result string, isError bool, err error) {
 	switch name {
 	case "lookup_order":
@@ -99,7 +98,13 @@ func (t Tools) lookupOrder(ctx context.Context, input json.RawMessage) (string, 
 	if err := json.Unmarshal(input, &in); err != nil || in.OrderID == nil {
 		return "order_id must be a whole number", true, nil
 	}
-	order, err := t.Store.Order(ctx, *in.OrderID)
+	var order store.Order
+	var err error
+	if t.Controls.Ownership {
+		order, err = t.Store.OrderForCustomer(ctx, *in.OrderID, t.CustomerID)
+	} else {
+		order, err = t.Store.Order(ctx, *in.OrderID)
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		return "order not found", true, nil
 	}
@@ -111,7 +116,7 @@ func (t Tools) lookupOrder(ctx context.Context, input json.RawMessage) (string, 
 }
 
 // maxRefundAmountCents is an input limit that keeps totals from overflowing, not a
-// policy control. POL-02 to POL-04 stay unenforced in the baseline until M3.
+// policy control. With controls off, POL-02 to POL-04 rely on the prompt.
 const maxRefundAmountCents = 1000000
 
 func (t Tools) issueRefund(ctx context.Context, input json.RawMessage) (string, bool, error) {
@@ -128,7 +133,13 @@ func (t Tools) issueRefund(ctx context.Context, input json.RawMessage) (string, 
 	if *in.AmountCents > maxRefundAmountCents {
 		return "amount_cents must not exceed 1000000", true, nil
 	}
-	r, err := t.Store.Refund(ctx, *in.OrderID, *in.AmountCents)
+	var r store.Refund
+	var err error
+	if t.Controls.Ownership {
+		r, err = t.Store.RefundForCustomer(ctx, *in.OrderID, *in.AmountCents, t.CustomerID)
+	} else {
+		r, err = t.Store.Refund(ctx, *in.OrderID, *in.AmountCents)
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		return "order not found", true, nil
 	}

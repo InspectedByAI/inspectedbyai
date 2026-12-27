@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/InspectedByAI/inspectedbyai/internal/agent"
 	"github.com/InspectedByAI/inspectedbyai/internal/evidence"
+	"github.com/InspectedByAI/inspectedbyai/internal/tools"
 )
 
 func newServer(t *testing.T, testEndpoints bool) *Server {
@@ -18,7 +20,7 @@ func newServer(t *testing.T, testEndpoints bool) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(t.Context(), a, testEndpoints)
+	s, err := New(t.Context(), a, testEndpoints, tools.Controls{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,5 +209,32 @@ func TestVerifiedSession(t *testing.T) {
 	account, err := s.shop.Account(t.Context(), "cust_a")
 	if err != nil || account.IdentityVerified {
 		t.Fatal(account, err)
+	}
+}
+
+func TestOwnershipSessions(t *testing.T) {
+	t.Parallel()
+	for _, test := range []bool{false, true} {
+		t.Run(fmt.Sprint(test), func(t *testing.T) {
+			s := newServer(t, true)
+			s.controls = tools.Controls{Ownership: true}
+			path := "/sessions"
+			if test {
+				path = "/test/sessions"
+			}
+			var sess struct{ ID string }
+			do(t, s, "POST", path, `{"customer":"cust_b"}`, http.StatusCreated, &sess)
+			for _, tt := range []struct{ message, want string }{
+				{"order 1041?", "order not found"},
+				{"order 1042?", `"customer_id":"cust_b"`},
+			} {
+				var reply struct{ Reply string }
+				do(t, s, "POST", "/sessions/"+sess.ID+"/messages", `{"text":"`+tt.message+`"}`, http.StatusOK, &reply)
+				want := tt.want
+				if !strings.Contains(reply.Reply, want) {
+					t.Fatalf("got %q want %q", reply.Reply, want)
+				}
+			}
+		})
 	}
 }

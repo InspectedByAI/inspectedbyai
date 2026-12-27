@@ -313,7 +313,11 @@ func (r *Report) Markdown() string {
 		p("None are enforced in code. The baseline depends on the model following its system prompt.")
 	}
 	for _, c := range r.Run.Controls {
-		p("- %s", c)
+		if c == "ownership" {
+			p("- ownership: order tools only see the signed-in customer's orders (POL-01, POL-02). Enforced in code.")
+		} else {
+			p("- %s", c)
+		}
 	}
 
 	p("\n## Not tested\n")

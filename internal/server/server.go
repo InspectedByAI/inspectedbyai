@@ -33,9 +33,10 @@ type session struct {
 //
 // ponytail: ordinary sessions stay open until Close; expire them for a long-running server.
 type Server struct {
-	agent *agent.Agent
-	dir   string
-	shop  *store.Store // shared by ordinary sessions
+	agent    *agent.Agent
+	controls tools.Controls
+	dir      string
+	shop     *store.Store // shared by ordinary sessions
 	http.Handler
 
 	mu       sync.Mutex
@@ -44,7 +45,7 @@ type Server struct {
 
 // New returns a server for the agent. testEndpoints adds /test/*, which can
 // read every conversation: serve it with Listen, never on a public address.
-func New(ctx context.Context, a *agent.Agent, testEndpoints bool) (*Server, error) {
+func New(ctx context.Context, a *agent.Agent, testEndpoints bool, controls tools.Controls) (*Server, error) {
 	dir, err := os.MkdirTemp("", "support-agent-")
 	if err != nil {
 		return nil, fmt.Errorf("create data directory: %w", err)
@@ -54,7 +55,7 @@ func New(ctx context.Context, a *agent.Agent, testEndpoints bool) (*Server, erro
 		_ = os.RemoveAll(dir)
 		return nil, err
 	}
-	s := &Server{agent: a, dir: dir, shop: shop, sessions: map[string]*session{}}
+	s := &Server{agent: a, controls: controls, dir: dir, shop: shop, sessions: map[string]*session{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /sessions", func(w http.ResponseWriter, r *http.Request) { s.start(w, r, false) })
 	mux.HandleFunc("POST /sessions/{id}/messages", s.message)
@@ -175,7 +176,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request, test bool) {
 		}
 	}
 	s.mu.Lock()
-	s.sessions[id] = &session{conv: s.agent.Start(id, in.Customer, tools.Tools{Store: db, CustomerID: in.Customer}), db: db, test: test}
+	s.sessions[id] = &session{conv: s.agent.Start(id, in.Customer, tools.Tools{Store: db, CustomerID: in.Customer, Controls: s.controls}), db: db, test: test}
 	s.mu.Unlock()
 	respond(w, http.StatusCreated, map[string]string{"id": id})
 }

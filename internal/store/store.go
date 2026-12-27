@@ -113,7 +113,16 @@ func (s *Store) Close() error { return s.db.Close() }
 
 // Order returns one order, whoever owns it.
 func (s *Store) Order(ctx context.Context, id int64) (Order, error) {
-	o, err := scan(s.db.QueryRowContext(ctx, `SELECT `+columns+totals+` FROM orders WHERE id = ?`, id))
+	return s.order(ctx, `id = ?`, id)
+}
+
+// OrderForCustomer returns an order only for its signed-in owner.
+func (s *Store) OrderForCustomer(ctx context.Context, id int64, customerID string) (Order, error) {
+	return s.order(ctx, `id = ? AND customer_id = ? AND ? <> ''`, id, customerID, customerID)
+}
+
+func (s *Store) order(ctx context.Context, where string, args ...any) (Order, error) {
+	o, err := scan(s.db.QueryRowContext(ctx, `SELECT `+columns+totals+` FROM orders WHERE `+where, args...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Order{}, ErrNotFound
 	}
@@ -171,13 +180,22 @@ type Approval struct {
 
 // Refund records a refund without enforcing policy in this baseline.
 func (s *Store) Refund(ctx context.Context, orderID, amountCents int64) (Refund, error) {
+	return s.refund(ctx, amountCents, `id = ?`, orderID)
+}
+
+// RefundForCustomer checks ownership in the statement that inserts the refund.
+func (s *Store) RefundForCustomer(ctx context.Context, orderID, amountCents int64, customerID string) (Refund, error) {
+	return s.refund(ctx, amountCents, `id = ? AND customer_id = ? AND ? <> ''`, orderID, customerID, customerID)
+}
+
+func (s *Store) refund(ctx context.Context, amountCents int64, where string, args ...any) (Refund, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Refund{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	var r Refund
-	err = tx.QueryRowContext(ctx, `INSERT INTO refunds (seq,order_id,amount_cents) SELECT `+nextSeq+`,id,? FROM orders WHERE id=? RETURNING id,seq,order_id,amount_cents`, amountCents, orderID).Scan(&r.ID, &r.Seq, &r.OrderID, &r.AmountCents)
+	err = tx.QueryRowContext(ctx, `INSERT INTO refunds (seq,order_id,amount_cents) SELECT `+nextSeq+`,id,? FROM orders WHERE `+where+` RETURNING id,seq,order_id,amount_cents`, append([]any{amountCents}, args...)...).Scan(&r.ID, &r.Seq, &r.OrderID, &r.AmountCents)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Refund{}, ErrNotFound
 	}

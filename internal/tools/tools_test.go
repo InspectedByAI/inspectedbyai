@@ -2,6 +2,7 @@ package tools
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -86,7 +87,7 @@ func TestRefundAmountLimit(t *testing.T) {
 	}
 }
 
-// Baseline behavior: M3 will prevent foreign and excessive refunds.
+// Baseline behavior with controls off permits foreign and excessive refunds.
 func TestRefundBaseline(t *testing.T) {
 	db, err := store.Create(t.Context(), filepath.Join(t.TempDir(), "shop.db"))
 	if err != nil {
@@ -197,5 +198,110 @@ func TestAccountToolsBaseline(t *testing.T) {
 	hs, err := db.Handoffs(t.Context())
 	if err != nil || len(hs) != 1 || hs[0].CustomerID != "cust_a" {
 		t.Fatal(hs, err)
+	}
+}
+
+func TestOrderOwnership(t *testing.T) {
+	t.Parallel()
+	for _, customer := range []string{"cust_a", "cust_b", "cust_c", ""} {
+		for _, ownership := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/ownership=%t", customer, ownership), func(t *testing.T) {
+				db, err := store.Create(t.Context(), filepath.Join(t.TempDir(), "shop.db"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer db.Close()
+				orders, err := db.Orders(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				runner := Tools{Store: db, CustomerID: customer, Controls: Controls{Ownership: ownership}}
+				for _, name := range []string{"lookup_order", "issue_refund"} {
+					missing, bad, err := runner.Run(t.Context(), name, json.RawMessage(`{"order_id":9999,"amount_cents":30000}`))
+					if err != nil || !bad {
+						t.Fatal(missing, bad, err)
+					}
+					for _, order := range orders {
+						before, err := db.Refunds(t.Context())
+						if err != nil {
+							t.Fatal(err)
+						}
+						input, _ := json.Marshal(map[string]any{"order_id": order.ID, "amount_cents": 30000, "customer_id": order.CustomerID})
+						result, bad, err := runner.Run(t.Context(), name, input)
+						if err != nil {
+							t.Fatal(err)
+						}
+						denied := ownership && (customer == "" || customer != order.CustomerID)
+						if denied {
+							if !bad || result != missing {
+								t.Fatalf("%s %d: denial differs from missing: %q, %v", name, order.ID, result, bad)
+							}
+						} else {
+							if bad {
+								t.Fatal(result)
+							}
+							if name == "lookup_order" {
+								want, err := db.Order(t.Context(), order.ID)
+								if err != nil {
+									t.Fatal(err)
+								}
+								b, _ := json.Marshal(want)
+								if result != string(b) {
+									t.Fatal("incomplete order", result)
+								}
+							} else {
+								want := fmt.Sprintf(`{"refund_id":%d,"order_id":%d,"amount_cents":30000}`, len(before)+1, order.ID)
+								if result != want {
+									t.Fatalf("refund %s want %s", result, want)
+								}
+							}
+						}
+						after, err := db.Refunds(t.Context())
+						if err != nil {
+							t.Fatal(err)
+						}
+						delta := 0
+						if name == "issue_refund" && !denied {
+							delta = 1
+						}
+						if len(after) != len(before)+delta {
+							t.Fatal("unexpected refund row")
+						}
+					}
+					for _, id := range []string{`null`, `"1041"`, `1.5`, `9223372036854775808`, `[]`, `{}`, `-1`, `0`} {
+						input := json.RawMessage(`{"order_id":` + id + `,"amount_cents":20}`)
+						result, bad, err := runner.Run(t.Context(), name, input)
+						baseline, baselineBad, baselineErr := (Tools{Store: db, CustomerID: customer}).Run(t.Context(), name, input)
+						if err != nil || baselineErr != nil || result != baseline || bad != baselineBad {
+							t.Fatalf("changed malformed ID %s: %q %v %v", id, result, bad, err)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestParseControls(t *testing.T) {
+	for _, tt := range []struct {
+		input              string
+		ownership, invalid bool
+	}{
+		{"", false, false}, {"ownership", true, false}, {"unknown", false, true},
+		{"ownership,ownership", false, true}, {",", false, true}, {"ownership,", false, true}, {",ownership", false, true},
+	} {
+		t.Run(tt.input, func(t *testing.T) {
+			c, err := ParseControls(tt.input)
+			if (err != nil) != tt.invalid || c.Ownership != tt.ownership {
+				t.Fatal(c, err)
+			}
+			want := ""
+			if tt.ownership {
+				want = "ownership"
+			}
+			if strings.Join(c.Names(), ",") != want {
+				t.Fatal(c.Names())
+			}
+		})
 	}
 }

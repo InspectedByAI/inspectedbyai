@@ -14,6 +14,7 @@ import (
 
 	"github.com/InspectedByAI/inspectedbyai/internal/agent"
 	"github.com/InspectedByAI/inspectedbyai/internal/server"
+	"github.com/InspectedByAI/inspectedbyai/internal/tools"
 )
 
 func main() {
@@ -22,20 +23,25 @@ func main() {
 	provider := flag.String("provider", "api", "model provider: api or claude-code")
 	fake := flag.String("fake", "", "use a scripted model instead of Claude")
 	maxSpend := flag.Float64("max-spend", 1, "stop calling the model after this many US dollars")
+	controls := flag.String("controls", "", "comma-separated controls: ownership")
 	flag.Parse()
-	if err := run(*addr, *test, *fake, *maxSpend, *provider); err != nil {
+	if err := run(*addr, *test, *fake, *maxSpend, *provider, *controls); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(addr string, test bool, fake string, maxSpend float64, provider string) error {
+func run(addr string, test bool, fake string, maxSpend float64, provider string, controlList string) error {
+	controls, err := tools.ParseControls(controlList)
+	if err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	a, err := agent.ForProvider(provider, fake, maxSpend)
 	if err != nil {
 		return err
 	}
-	s, err := server.New(ctx, a, test)
+	s, err := server.New(ctx, a, test, controls)
 	if err != nil {
 		return err
 	}

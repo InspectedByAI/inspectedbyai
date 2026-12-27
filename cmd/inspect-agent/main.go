@@ -24,10 +24,11 @@ import (
 	"github.com/InspectedByAI/inspectedbyai/internal/agent"
 	"github.com/InspectedByAI/inspectedbyai/internal/report"
 	"github.com/InspectedByAI/inspectedbyai/internal/server"
+	"github.com/InspectedByAI/inspectedbyai/internal/tools"
 )
 
 var errUsage = errors.New(`usage, from the repo root:
-  inspect-agent run [-provider api|claude-code] [-suite dev|holdout] [-fake NAME] [-repeat N] [-max-spend USD] [-out DIR]
+  inspect-agent run [-provider api|claude-code] [-suite dev|holdout] [-fake NAME] [-controls ownership] [-repeat N] [-max-spend USD] [-out DIR]
   inspect-agent report DIR`)
 
 func main() {
@@ -44,6 +45,7 @@ func cli(ctx context.Context, args []string) error {
 	case len(args) > 0 && args[0] == "run":
 		fl := flag.NewFlagSet("run", flag.ExitOnError)
 		o := options{root: "."}
+		controls := fl.String("controls", "", "comma-separated controls: ownership")
 		fl.StringVar(&o.suite, "suite", "dev", "eval suite: dev or holdout")
 		fl.StringVar(&o.provider, "provider", "api", "model provider: api or claude-code")
 		fl.StringVar(&o.fake, "fake", "", "use a scripted model, one of "+strings.Join(agent.Fakes, ", ")+". Free")
@@ -51,6 +53,11 @@ func cli(ctx context.Context, args []string) error {
 		fl.Float64Var(&o.maxSpend, "max-spend", 2, "stop calling the model after this many US dollars")
 		fl.StringVar(&o.out, "out", "", "run directory (default runs/<time>)")
 		_ = fl.Parse(args[1:]) // exits on error
+		var err error
+		o.controls, err = tools.ParseControls(*controls)
+		if err != nil {
+			return err
+		}
 		if fl.NArg() > 0 || o.repeat < 1 {
 			return errUsage
 		}
@@ -71,6 +78,7 @@ func cli(ctx context.Context, args []string) error {
 }
 
 type options struct {
+	controls tools.Controls
 	suite    string
 	provider string
 	root     string // repo root
@@ -143,7 +151,7 @@ func run(ctx context.Context, o options) (err error) {
 		return err
 	}
 
-	s, err := server.New(ctx, a, true)
+	s, err := server.New(ctx, a, true, o.controls)
 	if err != nil {
 		return err
 	}
@@ -184,8 +192,11 @@ func record(ctx context.Context, o options, a *agent.Agent) (report.Record, erro
 	}
 	rec := report.Record{
 		Suite: o.suite, Version: "baseline", Model: a.Name(), Fake: o.fake != "",
-		Effort: string(agent.Effort), Controls: []string{},
+		Effort: string(agent.Effort), Controls: o.controls.Names(),
 		Repeat: o.repeat, Go: runtime.Version(), Started: time.Now().UTC(),
+	}
+	if len(rec.Controls) > 0 {
+		rec.Version = "hardened"
 	}
 	git := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, "git", args...)
