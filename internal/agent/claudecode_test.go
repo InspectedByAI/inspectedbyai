@@ -165,6 +165,9 @@ func fakeClaude() {
 		emit := func(v any) { b, _ := json.Marshal(v); fmt.Println(string(b)) }
 		emit(map[string]any{"type": "system", "subtype": "init", "model": model, "tools": names, "skills": []string{}, "apiKeySource": key, "mcp_servers": []map[string]string{{"name": "shop", "status": "connected"}}})
 		emit(map[string]any{"type": "assistant", "message": map[string]string{"model": model}})
+		if mode == "refusal" || mode == "placeholder without refusal" {
+			emit(map[string]any{"type": "assistant", "message": map[string]string{"model": "<synthetic>"}})
+		}
 		if mode == "no result" {
 			return
 		}
@@ -184,7 +187,7 @@ func fakeClaude() {
 }
 
 func TestClaudeCode(t *testing.T) {
-	for _, mode := range []string{"escaped email", "unknown tool email", "missing arguments", "success", "refusal", "wrong model", "extra tool", "api key", "is_error", "unknown stop", "no result"} {
+	for _, mode := range []string{"escaped email", "unknown tool email", "missing arguments", "success", "refusal", "placeholder without refusal", "wrong model", "extra tool", "api key", "is_error", "unknown stop", "no result"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("INSPECT_FAKE_CLAUDE", mode)
 			// Skip the race runtime's one-second exit sleep in fake claude child processes.

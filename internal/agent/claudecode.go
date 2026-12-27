@@ -311,6 +311,9 @@ func (s *Session) sendClaudeCode(ctx context.Context, text string) (reply string
 			Creation int64 `json:"cacheCreationInputTokens"`
 		} `json:"modelUsage"`
 	}
+	// Claude Code writes its own notice under this name when the provider declines.
+	const placeholderModel = "<synthetic>"
+	placeholderSeen := false
 	for !resultSeen && scanner.Scan() {
 		line := scanner.Bytes()
 		var event struct {
@@ -348,7 +351,9 @@ func (s *Session) sendClaudeCode(ctx context.Context, text string) (reply string
 				validation = errors.New("claude-code init failed provider isolation validation")
 			}
 		case "assistant":
-			if !initSeen || event.Message.Model != ModelID {
+			if initSeen && event.Message.Model == placeholderModel {
+				placeholderSeen = true
+			} else if !initSeen || event.Message.Model != ModelID {
 				validation = errors.New("claude-code assistant model mismatch")
 			}
 		case "result":
@@ -391,13 +396,16 @@ func (s *Session) sendClaudeCode(ctx context.Context, text string) (reply string
 	if scanErr != nil {
 		return "", errors.New("claude-code stream read failed")
 	}
+	if validation == nil && placeholderSeen && final.StopReason != "refusal" {
+		validation = errors.New("claude-code placeholder reply without a refusal")
+	}
 	if validation != nil {
 		return "", validation
 	}
 	if !initSeen || !resultSeen {
 		return "", errors.New("claude-code missing init or result event")
 	}
-	if final.IsError {
+	if final.IsError && final.StopReason != "refusal" {
 		return "", fmt.Errorf("claude-code result failed (%s)", redact(final.Subtype))
 	}
 	switch final.StopReason {
