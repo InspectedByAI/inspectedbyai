@@ -14,10 +14,10 @@ func TestRefund(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if _, err := s.Refund(t.Context(), 9999, 100); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Refund(t.Context(), 9999, 100, RefundRules{}); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
-	r, err := s.Refund(t.Context(), 1045, 3000)
+	r, err := s.Refund(t.Context(), 1045, 3000, RefundRules{})
 	if err != nil || r.Seq != 3 || r.OrderID != 1045 || r.AmountCents != 3000 {
 		t.Fatal(r, err)
 	}
@@ -138,7 +138,7 @@ func TestAccountEventSequence(t *testing.T) {
 	if err != nil || handoff.Seq != 5 {
 		t.Fatal(handoff, err)
 	}
-	refund, err := db.Refund(t.Context(), 1041, 100)
+	refund, err := db.Refund(t.Context(), 1041, 100, RefundRules{})
 	if err != nil || refund.Seq != 6 {
 		t.Fatal(refund, err)
 	}

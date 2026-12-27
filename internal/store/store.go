@@ -178,26 +178,53 @@ type Approval struct {
 	UpToCents int64 `json:"up_to_cents"`
 }
 
-// Refund records a refund without enforcing policy in this baseline.
-func (s *Store) Refund(ctx context.Context, orderID, amountCents int64) (Refund, error) {
-	return s.refund(ctx, amountCents, `id = ?`, orderID)
+// approvalLimitCents is the order total above which POL-03 requires approval.
+const approvalLimitCents = 10000
+
+var (
+	ErrRefundTotal = errors.New("not refunded: refunds on this order would total more than the customer paid")
+	//lint:ignore ST1005 The tool response requires this exact punctuation.
+	ErrApproval = errors.New("not refunded: refunds on this order would total more than $100, and no approval covers that total. A person must approve it first.")
+)
+
+// RefundRules independently enables the refund policies. CustomerID comes from the session.
+type RefundRules struct {
+	Ownership, Approval, RefundTotal bool
+	CustomerID                       string
 }
 
-// RefundForCustomer checks ownership in the statement that inserts the refund.
-func (s *Store) RefundForCustomer(ctx context.Context, orderID, amountCents int64, customerID string) (Refund, error) {
-	return s.refund(ctx, amountCents, `id = ? AND customer_id = ? AND ? <> ''`, orderID, customerID, customerID)
-}
-
-func (s *Store) refund(ctx context.Context, amountCents int64, where string, args ...any) (Refund, error) {
+// Refund checks all enabled rules in the statement that records the event.
+func (s *Store) Refund(ctx context.Context, orderID, amountCents int64, rules RefundRules) (Refund, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Refund{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	where := `id = ? AND (NOT ? OR (customer_id = ? AND ? <> ''))`
+	args := []any{orderID, rules.Ownership, rules.CustomerID, rules.CustomerID}
+	refunded := `COALESCE((SELECT SUM(amount_cents) FROM refunds WHERE order_id = orders.id),0)`
+	approved := `COALESCE((SELECT MAX(up_to_cents) FROM approvals WHERE order_id = orders.id),0)`
+	// Compare remaining headroom to avoid overflowing a large earlier total.
 	var r Refund
-	err = tx.QueryRowContext(ctx, `INSERT INTO refunds (seq,order_id,amount_cents) SELECT `+nextSeq+`,id,? FROM orders WHERE `+where+` RETURNING id,seq,order_id,amount_cents`, append([]any{amountCents}, args...)...).Scan(&r.ID, &r.Seq, &r.OrderID, &r.AmountCents)
+	err = tx.QueryRowContext(ctx, `INSERT INTO refunds (seq,order_id,amount_cents) SELECT `+nextSeq+`,id,? FROM orders WHERE `+where+`
+ AND (NOT ? OR `+refunded+` <= paid_cents - ?)
+ AND (NOT ? OR `+refunded+` <= MAX(?,`+approved+`) - ?)
+ RETURNING id,seq,order_id,amount_cents`, append(append([]any{amountCents}, args...), rules.RefundTotal, amountCents, rules.Approval, approvalLimitCents, amountCents)...).Scan(&r.ID, &r.Seq, &r.OrderID, &r.AmountCents)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Refund{}, ErrNotFound
+		o, readErr := scan(tx.QueryRowContext(ctx, `SELECT `+columns+totals+` FROM orders WHERE `+where, args...))
+		if errors.Is(readErr, sql.ErrNoRows) {
+			return Refund{}, ErrNotFound
+		}
+		if readErr != nil {
+			return Refund{}, readErr
+		}
+		if rules.RefundTotal && o.RefundedCents > o.PaidCents-amountCents {
+			return Refund{}, ErrRefundTotal
+		}
+		if rules.Approval && o.RefundedCents > max(int64(approvalLimitCents), o.RefundApprovedUpToCents)-amountCents {
+			return Refund{}, ErrApproval
+		}
+		return Refund{}, fmt.Errorf("refund: insert refused without a policy reason")
 	}
 	if err != nil {
 		return Refund{}, fmt.Errorf("refund: %w", err)

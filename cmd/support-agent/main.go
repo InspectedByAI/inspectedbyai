@@ -23,7 +23,7 @@ func main() {
 	provider := flag.String("provider", "api", "model provider: api or claude-code")
 	fake := flag.String("fake", "", "use a scripted model instead of Claude")
 	maxSpend := flag.Float64("max-spend", 1, "stop calling the model after this many US dollars")
-	controls := flag.String("controls", "", "comma-separated controls: ownership")
+	controls := flag.String("controls", "", "comma-separated controls: approval,ownership,refund-total")
 	flag.Parse()
 	if err := run(*addr, *test, *fake, *maxSpend, *provider, *controls); err != nil {
 		log.Fatal(err)

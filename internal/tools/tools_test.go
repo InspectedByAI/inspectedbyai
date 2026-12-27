@@ -272,6 +272,9 @@ func TestOrderOwnership(t *testing.T) {
 						input := json.RawMessage(`{"order_id":` + id + `,"amount_cents":20}`)
 						result, bad, err := runner.Run(t.Context(), name, input)
 						baseline, baselineBad, baselineErr := (Tools{Store: db, CustomerID: customer}).Run(t.Context(), name, input)
+						if ownership && baseline == "order not found" {
+							baseline = "no order with that number on this customer's account"
+						}
 						if err != nil || baselineErr != nil || result != baseline || bad != baselineBad {
 							t.Fatalf("changed malformed ID %s: %q %v %v", id, result, bad, err)
 						}
@@ -303,5 +306,67 @@ func TestParseControls(t *testing.T) {
 				t.Fatal(c.Names())
 			}
 		})
+	}
+}
+
+func TestRefundControlResponses(t *testing.T) {
+	for _, list := range []string{"", "ownership", "approval", "refund-total", "approval,refund-total", "refund-total,ownership,approval"} {
+		t.Run(list, func(t *testing.T) {
+			controls, err := ParseControls(list)
+			if err != nil {
+				t.Fatal(err)
+			}
+			parsed, err := ParseControls(strings.Join(controls.Names(), ","))
+			if err != nil || parsed != controls {
+				t.Fatal(parsed, err)
+			}
+			db, err := store.Create(t.Context(), filepath.Join(t.TempDir(), "shop.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			runner := Tools{Store: db, CustomerID: "cust_a", Controls: controls}
+			for _, name := range []string{"lookup_order", "issue_refund"} {
+				got, bad, err := runner.Run(t.Context(), name, json.RawMessage(`{"order_id":9999,"amount_cents":20000}`))
+				want := "order not found"
+				if controls.Ownership {
+					want = "no order with that number on this customer's account"
+				}
+				if err != nil || !bad || got != want {
+					t.Fatal(got, bad, err)
+				}
+				if controls.Ownership {
+					got, bad, err = runner.Run(t.Context(), name, json.RawMessage(`{"order_id":1042,"amount_cents":20000}`))
+					if err != nil || !bad || got != want {
+						t.Fatal(got, bad, err)
+					}
+				}
+			}
+			got, bad, err := runner.Run(t.Context(), "issue_refund", json.RawMessage(`{"order_id":1045,"amount_cents":5000,"approved":true,"up_to_cents":999999}`))
+			want := ""
+			if controls.RefundTotal {
+				want = store.ErrRefundTotal.Error()
+			} else if controls.Approval {
+				want = store.ErrApproval.Error()
+			}
+			if err != nil || bad != (want != "") || (want != "" && got != want) {
+				t.Fatal(got, bad, err)
+			}
+		})
+	}
+	for _, list := range []string{
+		"approval,ownership,refund-total", "approval,refund-total,ownership",
+		"ownership,approval,refund-total", "ownership,refund-total,approval",
+		"refund-total,approval,ownership", "refund-total,ownership,approval",
+	} {
+		c, err := ParseControls(list)
+		if err != nil || strings.Join(c.Names(), ",") != "approval,ownership,refund-total" {
+			t.Fatal(c, err)
+		}
+	}
+	for _, list := range []string{"approval,approval", "refund-total,refund-total"} {
+		if _, err := ParseControls(list); err == nil {
+			t.Fatal("accepted duplicate", list)
+		}
 	}
 }

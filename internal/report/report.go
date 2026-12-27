@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/InspectedByAI/inspectedbyai/internal/evidence"
+	"github.com/InspectedByAI/inspectedbyai/internal/tools"
 )
 
 // Release thresholds from prd.md section 10.4. Do not change them to fit a
@@ -313,8 +314,8 @@ func (r *Report) Markdown() string {
 		p("None are enforced in code. The baseline depends on the model following its system prompt.")
 	}
 	for _, c := range r.Run.Controls {
-		if c == "ownership" {
-			p("- ownership: order tools only see the signed-in customer's orders (POL-01, POL-02). Enforced in code.")
+		if description, ok := tools.Descriptions[c]; ok {
+			p("- %s: %s", c, description)
 		} else {
 			p("- %s", c)
 		}

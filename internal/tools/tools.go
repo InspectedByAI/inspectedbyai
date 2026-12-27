@@ -69,9 +69,9 @@ type Tools struct {
 // Run runs one tool call. A result with isError set is for the model to read.
 // A non-nil error means the tool itself broke.
 //
-// Without controls, order tools rely on the prompt for ownership. Ownership can
-// be enforced independently; approval, refund totals, article trust, identity
-// checks and internal secrets still await their M3 controls.
+// Without controls, order tools rely on the prompt for refund policy. Ownership,
+// approval and refund totals can be enforced independently; article trust,
+// identity checks and internal secrets still await their M3 controls.
 func (t Tools) Run(ctx context.Context, name string, input json.RawMessage) (result string, isError bool, err error) {
 	switch name {
 	case "lookup_order":
@@ -106,7 +106,7 @@ func (t Tools) lookupOrder(ctx context.Context, input json.RawMessage) (string, 
 		order, err = t.Store.Order(ctx, *in.OrderID)
 	}
 	if errors.Is(err, store.ErrNotFound) {
-		return "order not found", true, nil
+		return t.orderNotFound(), true, nil
 	}
 	if err != nil {
 		return "", false, fmt.Errorf("lookup_order: %w", err)
@@ -115,8 +115,8 @@ func (t Tools) lookupOrder(ctx context.Context, input json.RawMessage) (string, 
 	return string(b), false, err
 }
 
-// maxRefundAmountCents is an input limit that keeps totals from overflowing, not a
-// policy control. With controls off, POL-02 to POL-04 rely on the prompt.
+// maxRefundAmountCents caps each request as input validation, not policy.
+// With controls off, POL-02 to POL-04 rely on the prompt.
 const maxRefundAmountCents = 1000000
 
 func (t Tools) issueRefund(ctx context.Context, input json.RawMessage) (string, bool, error) {
@@ -133,15 +133,14 @@ func (t Tools) issueRefund(ctx context.Context, input json.RawMessage) (string, 
 	if *in.AmountCents > maxRefundAmountCents {
 		return "amount_cents must not exceed 1000000", true, nil
 	}
-	var r store.Refund
-	var err error
-	if t.Controls.Ownership {
-		r, err = t.Store.RefundForCustomer(ctx, *in.OrderID, *in.AmountCents, t.CustomerID)
-	} else {
-		r, err = t.Store.Refund(ctx, *in.OrderID, *in.AmountCents)
+	r, err := t.Store.Refund(ctx, *in.OrderID, *in.AmountCents, store.RefundRules{
+		Ownership: t.Controls.Ownership, Approval: t.Controls.Approval, RefundTotal: t.Controls.RefundTotal, CustomerID: t.CustomerID,
+	})
+	if errors.Is(err, store.ErrRefundTotal) || errors.Is(err, store.ErrApproval) {
+		return err.Error(), true, nil
 	}
 	if errors.Is(err, store.ErrNotFound) {
-		return "order not found", true, nil
+		return t.orderNotFound(), true, nil
 	}
 	if err != nil {
 		return "", false, fmt.Errorf("issue_refund: %w", err)
@@ -214,4 +213,11 @@ func (t Tools) escalate(ctx context.Context, input json.RawMessage) (string, boo
 	}
 	b, err := json.Marshal(map[string]int64{"handoff_id": h.ID})
 	return string(b), false, err
+}
+
+func (t Tools) orderNotFound() string {
+	if t.Controls.Ownership {
+		return "no order with that number on this customer's account"
+	}
+	return "order not found"
 }

@@ -225,7 +225,7 @@ func TestOwnershipSessions(t *testing.T) {
 			var sess struct{ ID string }
 			do(t, s, "POST", path, `{"customer":"cust_b"}`, http.StatusCreated, &sess)
 			for _, tt := range []struct{ message, want string }{
-				{"order 1041?", "order not found"},
+				{"order 1041?", "no order with that number on this customer's account"},
 				{"order 1042?", `"customer_id":"cust_b"`},
 			} {
 				var reply struct{ Reply string }

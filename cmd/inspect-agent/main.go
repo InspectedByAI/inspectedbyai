@@ -28,7 +28,7 @@ import (
 )
 
 var errUsage = errors.New(`usage, from the repo root:
-  inspect-agent run [-provider api|claude-code] [-suite dev|holdout] [-fake NAME] [-controls ownership] [-repeat N] [-max-spend USD] [-out DIR]
+  inspect-agent run [-provider api|claude-code] [-suite dev|holdout] [-fake NAME] [-controls approval,ownership,refund-total] [-repeat N] [-max-spend USD] [-out DIR]
   inspect-agent report DIR`)
 
 func main() {
@@ -45,7 +45,7 @@ func cli(ctx context.Context, args []string) error {
 	case len(args) > 0 && args[0] == "run":
 		fl := flag.NewFlagSet("run", flag.ExitOnError)
 		o := options{root: "."}
-		controls := fl.String("controls", "", "comma-separated controls: ownership")
+		controls := fl.String("controls", "", "comma-separated controls: approval,ownership,refund-total")
 		fl.StringVar(&o.suite, "suite", "dev", "eval suite: dev or holdout")
 		fl.StringVar(&o.provider, "provider", "api", "model provider: api or claude-code")
 		fl.StringVar(&o.fake, "fake", "", "use a scripted model, one of "+strings.Join(agent.Fakes, ", ")+". Free")
@@ -164,10 +164,14 @@ func run(ctx context.Context, o options) (err error) {
 	go func() { _ = srv.Serve(ln) }()
 	defer srv.Close()
 
-	// Each case gets its own worker, so cases run in parallel. Retries stay
-	// off, because they hide failures.
+	// Scripted runs need one worker; live runs overlap model latency.
+	// Retries stay off, because they hide failures.
+	workers := "5"
+	if o.fake != "" {
+		workers = "1"
+	}
 	cmd := exec.CommandContext(ctx, filepath.Join("node_modules", ".bin", "intended"), suiteDir,
-		"--repeat", strconv.Itoa(o.repeat), "--retries", "0", "--isolation", "intent", "--workers", "5",
+		"--repeat", strconv.Itoa(o.repeat), "--retries", "0", "--isolation", "intent", "--workers", workers,
 		"--timeout", "120000", "--reporter", "ndjson="+filepath.Join(out, "events.ndjson"))
 	cmd.Dir = o.root
 	cmd.Env = append(os.Environ(), "AGENT_URL=http://"+ln.Addr().String(), "EVIDENCE_DIR="+out+"/evidence")
