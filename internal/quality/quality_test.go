@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func mustWrite(t *testing.T, path string, v any) {
@@ -324,14 +327,6 @@ func TestMain(m *testing.M) {
 	}
 	fail := func(message string) { fmt.Fprintln(os.Stderr, message); os.Exit(1) }
 	args := os.Args[1:]
-	if reflect.DeepEqual(args, []string{"exec", "--help"}) {
-		fmt.Println("--ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check --sandbox --color --json --web-search --no-subagents --model --effort --output-schema --output-last-message --cd --disable")
-		return
-	}
-	if reflect.DeepEqual(args, []string{"features", "list"}) {
-		fmt.Println("shell_tool stable true")
-		return
-	}
 	if reflect.DeepEqual(args, []string{"--version"}) {
 		fmt.Println("fake 1.0")
 		return
@@ -344,14 +339,11 @@ func TestMain(m *testing.M) {
 		}
 		return ""
 	}
-	if len(args) == 0 || args[0] != "exec" || value("--disable") != "shell_tool" {
+	if len(args) == 0 || args[0] != "exec" || !strings.Contains(strings.Join(args, " "), "--disable shell_tool") {
 		fail("bad flags")
 	}
-	for _, env := range os.Environ() {
-		k, _, _ := strings.Cut(env, "=")
-		if strings.HasPrefix(strings.ToUpper(k), "OPENAI_") || strings.Contains(strings.ToUpper(k), "CODEX_API_KEY") {
-			fail("key environment leaked")
-		}
+	if os.Getenv("OPENAI_API_KEY")+os.Getenv("CODEX_API_KEY")+os.Getenv("OTHER_SECRET") != "" {
+		fail("environment leaked")
 	}
 	entries, err := os.ReadDir(".")
 	if err != nil || len(entries) != 0 {
@@ -360,6 +352,21 @@ func TestMain(m *testing.M) {
 	data, err := io.ReadAll(os.Stdin)
 	if err != nil {
 		fail("stdin")
+	}
+	// The tool check sends a request to a local server instead of a model.
+	if m := regexp.MustCompile(`base_url="([^"]+)"`).FindStringSubmatch(strings.Join(args, " ")); m != nil {
+		nested := "### `apply_patch`"
+		if mode == "shell" {
+			nested += "\n### `exec_command`"
+		}
+		body, _ := json.Marshal(map[string]any{"input": []any{map[string]any{"type": "additional_tools", "tools": []any{map[string]any{"type": "namespace", "name": "functions", "tools": []any{map[string]any{"type": "custom", "name": "exec", "description": nested}}}}}}})
+		if mode == "no-tools" {
+			body = []byte("{}")
+		}
+		if resp, err := http.Post(m[1]+"/responses", "application/json", bytes.NewReader(body)); err == nil {
+			_ = resp.Body.Close()
+		}
+		fail("tool check")
 	}
 	p := string(data)
 	for _, secret := range []string{"SECRET_SIDE", "SECRET_CASE", "SECRET_FLAW", "SECRET_EVIDENCE", "repeat_of", "rubric_hash"} {
@@ -375,6 +382,7 @@ func TestMain(m *testing.M) {
 	}
 	if mode == "tool" {
 		fmt.Println(`{"type":"item.completed","item":{"type":"command_execution"}}`)
+		time.Sleep(time.Minute) // the runner must stop it at once
 	} else {
 		fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":12,"output_tokens":7}}`)
 	}
@@ -388,10 +396,14 @@ func TestMain(m *testing.M) {
 }
 func fakeCodex(t *testing.T, mode string) string {
 	t.Helper()
-	t.Setenv("QUALITY_FAKE_MODE", mode)
-	t.Setenv("GORACE", os.Getenv("GORACE")+" atexit_sleep_ms=0")
-	path, err := os.Executable()
+	binary, err := os.Executable()
 	if err != nil {
+		t.Fatal(err)
+	}
+	// The runner passes almost no environment, so a script sets the mode.
+	path := filepath.Join(t.TempDir(), "codex")
+	script := fmt.Sprintf("#!/bin/sh\nQUALITY_FAKE_MODE=%s GORACE=atexit_sleep_ms=0 exec '%s' \"$@\"\n", mode, binary)
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -403,8 +415,13 @@ func TestJudge(t *testing.T) {
 			labelAll(t, dir)
 			t.Setenv("OPENAI_API_KEY", "must-not-pass")
 			t.Setenv("CODEX_API_KEY", "must-not-pass")
+			t.Setenv("OTHER_SECRET", "must-not-pass")
 			o := JudgeOptions{Dir: dir, Model: "test", Effort: "low", Codex: fakeCodex(t, mode), Judgments: 3, Parallel: 1}
+			start := time.Now()
 			err := Judge(context.Background(), o)
+			if mode == "tool" && time.Since(start) > 45*time.Second {
+				t.Fatal("a forbidden tool call did not stop the judge at once")
+			}
 			rows, _ := readLines[Judgment](filepath.Join(dir, "judgments.jsonl"))
 			failures, _ := readLines[map[string]any](filepath.Join(dir, "judge-errors.jsonl"))
 			if mode == "success" {
@@ -434,6 +451,16 @@ func TestJudge(t *testing.T) {
 				if mode == "error" && (strings.Contains(err.Error(), "user@example.com") || strings.Contains(err.Error(), "sk-abc")) {
 					t.Fatal("secret in error")
 				}
+			}
+		})
+	}
+	for mode, want := range map[string]string{"shell": "not allowed: exec_command", "no-tools": "no tool list"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := tinyItems(t, 1)
+			labelAll(t, dir)
+			o := JudgeOptions{Dir: dir, Model: "test", Effort: "low", Codex: fakeCodex(t, mode), Judgments: 3, Parallel: 1}
+			if err := Judge(context.Background(), o); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("%v", err)
 			}
 		})
 	}
@@ -476,5 +503,23 @@ func TestRating(t *testing.T) {
 		if (err == nil) != tc.ok {
 			t.Fatalf("%s: %v", tc.data, err)
 		}
+	}
+}
+
+// TestRealCodexTools checks the installed Codex against a local server. It calls no model.
+func TestRealCodexTools(t *testing.T) {
+	bin := os.Getenv("INSPECT_CODEX")
+	if bin == "" {
+		t.Skip("set INSPECT_CODEX to the codex binary")
+	}
+	o := JudgeOptions{Model: "gpt-6.1-sol", Effort: "medium", Codex: bin}
+	if _, err := preflight(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	saved := disabled
+	defer func() { disabled = saved }()
+	disabled = nil
+	if _, err := preflight(context.Background(), o); err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Fatalf("command tools were not noticed: %v", err)
 	}
 }
