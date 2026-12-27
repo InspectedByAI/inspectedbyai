@@ -18,7 +18,7 @@ It is a portfolio piece. **Honest results and readable code outrank features.**
 ## 2. Current phase
 
 - **Active milestone:** M2, full baseline (`prd.md` section 14)
-- **State:** M1 is done, including a first development run on the owner's Claude plan. M2 has all the tools and a check for every policy. The threat model is written. The pilot is done and set the final count: 98 cases, 64 in `evals/dev` and 34 in `evals/holdout`, three trials each. The holdout has never run on a live model. Next is the baseline run on the API.
+- **State:** M1 is done, including a first development run on the owner's Claude plan. M2 has all the tools and a check for every policy. The threat model is written. The pilot is done and set the final count: 98 cases, 64 in `evals/dev` and 34 in `evals/holdout`, three trials each. The holdout has never run on a live model. Next is the baseline run of both sets on the owner's Claude plan.
 - **Tool versions:** use Intended 0.1.4 and unnoise v0.2.0 or newer. `go install` for unnoise does not work until its repo is public, so use a release binary
 
 Work only on the active milestone unless told otherwise. Update this section when it changes.
@@ -70,11 +70,11 @@ make lint       gofmt check, go vet and staticcheck
 make demo       one full loop with a scripted model that leaks. Free
 make eval       development evals using the owner's Claude plan
 make eval-holdout  holdout evals on the owner's Claude plan. Needs approval, see rule 7
-make eval-api   API evals. Costs money, for published results
+make eval-api   API evals. Costs money. Not for local work or testing
 make report     rebuild a report from saved results: make report RUN=runs/<time>
 ```
 
-`-provider api|claude-code` selects the live provider for both commands (default api). Claude-code runs are for development only and must not be published as agent results. Do not combine claude-code with `-fake`.
+`-provider api|claude-code` selects the live provider for both commands (default api). For local work and testing, always use the owner's subscriptions through the `claude`, `codex` and `grok` commands, never a paid API. Claude-code runs are for development only and must not be published as agent results. Do not combine claude-code with `-fake`.
 
 Run `make test lint` before calling a task done. Never run `make eval` or `make eval-holdout` without the owner's approval. If a command is missing or broken, say so.
 
