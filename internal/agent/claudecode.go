@@ -23,7 +23,7 @@ import (
 	"github.com/InspectedByAI/inspectedbyai/internal/tools"
 )
 
-// NewClaudeCode runs the owner's Claude Code subscription for development only.
+// NewClaudeCode runs the owner's Claude Code subscription. Its results must be labeled as Claude Code runs.
 func NewClaudeCode(maxSpend float64) *Agent {
 	return &Agent{name: ModelID, live: true, maxSpend: maxSpend, cliPath: "claude"}
 }

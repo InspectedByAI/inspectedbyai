@@ -1,7 +1,7 @@
 # Inspected by AI - Product Requirements Document
 
 **Domain:** inspectedbyai.com
-**Status:** v0.4 draft. The original scanner PRD is archived in `prd-v0.2-scanner.md`
+**Status:** v0.4 draft
 **Owner:** Michael
 **Stack:** Go (primary), Intended (TypeScript evals), unnoise (statistics), one small Python script, SQLite
 

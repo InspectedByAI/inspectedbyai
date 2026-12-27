@@ -353,7 +353,7 @@ func TestCompareClaudeVersionsAndEscaping(t *testing.T) {
 		t.Fatal(err)
 	}
 	md := c.Markdown()
-	if !strings.Contains(md, "versions differ") || !strings.Contains(md, "Development run") || strings.Contains(md, "\n# injected") {
+	if !strings.Contains(md, "versions differ") || !strings.Contains(md, "Claude Code run") || strings.Contains(md, "\n# injected") {
 		t.Fatal(md)
 	}
 }

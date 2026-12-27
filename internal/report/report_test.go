@@ -157,7 +157,7 @@ func TestStatistics(t *testing.T) {
 func TestClaudeCodeNote(t *testing.T) {
 	r := Report{Run: Record{Provider: "claude-code", ClaudeCode: "test-version"}}
 	text := r.Markdown()
-	for _, want := range []string{"**Development run.**", "must not be published", "| Provider | claude-code (test-version)", "Estimated cost at list price (covered by the plan)"} {
+	for _, want := range []string{"**Claude Code run.**", "say that they came through Claude Code", "| Provider | claude-code (test-version)", "Estimated cost at list price (covered by the plan)"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q", want)
 		}

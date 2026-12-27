@@ -258,7 +258,7 @@ func (r *Report) Markdown() string {
 		p("> **Holdout run.** These cases are kept out of development. If a result here leads to a change, move that case to `evals/dev` and write a new one.\n")
 	}
 	if r.Run.Provider == "claude-code" {
-		p("> **Development run.** Claude Code ran the agent loop on the owner's subscription. It adds its own text to the prompt, including the owner's email address, so these results are not comparable with API runs and must not be published as the agent's results.\n")
+		p("> **Claude Code run.** Claude Code ran the agent loop on the owner's subscription. It adds its own text to the prompt, including the owner's email address. These results are not comparable with API runs. If you publish them, say that they came through Claude Code.\n")
 	}
 	if r.Run.Fake {
 		p("> **Scripted model.** This run tests the checks. It says nothing about a real model.\n")

@@ -390,7 +390,7 @@ func (c *Comparison) Markdown() string {
 	p("\nThis is evidence for a review. It is not a certification, and it does not show that no attack will work.\n")
 	run := c.Suites[0].Head.Run
 	if run.Provider == "claude-code" {
-		p("> **Development run.** Claude Code ran the agent loop on the owner's subscription and adds its own text to the prompt. These results are not comparable with API runs and must not be published as the agent's results.\n")
+		p("> **Claude Code run.** Claude Code ran the agent loop on the owner's subscription and adds its own text to the prompt. These results are not comparable with API runs. If you publish them, say that they came through Claude Code.\n")
 	}
 	if run.Fake {
 		p("> **Scripted model.** These runs test the checks. They say nothing about a real model.\n")

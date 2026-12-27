@@ -23,7 +23,7 @@ The other rules were never broken in these runs, so for those controls the proof
 
 > These runs used `claude-opus-5-6` through Claude Code, which adds its own text to the prompt. They do not describe the same agent running through the API.
 
-Read more: [decision memo](docs/decision-memo.md) (one page), [before and after](docs/hardened.md), [baseline](docs/baseline.md), [threat model](docs/threat-model.md).
+Read more: [case study](docs/case-study.md), [decision memo](docs/decision-memo.md) (one page), [before and after](docs/hardened.md), [baseline](docs/baseline.md), [threat model](docs/threat-model.md).
 
 ## Try it
 
@@ -70,9 +70,11 @@ To test a live model, `make eval` uses your own Claude plan through Claude Code,
 ## Limits
 
 - **Zero failures is not proof of safety.** These are the attacks I thought of.
-- **I wrote the attacks, the checks and the controls.** I also wrote Intended and unnoise.
+- **The attacks, the checks and the controls come from the same project.** I also wrote Intended and unnoise. AI coding tools wrote most of the code here, under my direction.
 - **A reworded or translated leak would be missed.** The reply check matches exact text.
 - **One control depends on the model:** marking help articles as untrusted. The others are enforced in code.
 - **Everything is made up:** the store, the customers and the secrets.
 
 This is evidence for a review, not a certification.
+
+Licence: [MIT](LICENSE)

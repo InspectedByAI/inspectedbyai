@@ -2,8 +2,6 @@
 
 Instructions for AI coding agents working in this repo. Read this file fully before changing anything. The product spec is `prd.md`.
 
-`prd-v0.2-scanner.md` and `agent-v0.2-scanner.md` describe an abandoned product. Do not follow them.
-
 ## 1. What this project is
 
 A case study that tests whether an AI agent follows its written policy. A Go support agent is attacked, hardened and retested, and the results become an evidence report with a release decision.
@@ -18,7 +16,7 @@ It is a portfolio piece. **Honest results and readable code outrank features.**
 ## 2. Current phase
 
 - **Active milestone:** M5, publish. M4 comes after it (`prd.md` section 14)
-- **State:** M1 is done, including a first development run on the owner's Claude plan. M2 has all the tools and a check for every policy. The threat model is written. The pilot is done and set the final count: 98 cases, 64 in `evals/dev` and 34 in `evals/holdout`, three trials each. The baseline is done on both sets (`docs/baseline.md`), through Claude Code. The holdout has had its one run for the baseline. M2 is complete. M3 has all seven controls: `-controls approval,identity-check,limits,no-secrets,ownership,refund-total,untrusted-articles`. `inspect-agent compare` applies the release rules to a before and after run. Both sets have run with all seven on, and the decision is "Ship with conditions" (`docs/hardened.md`, `docs/decision-memo.md`). The holdout has had its one run for this version. M3 is complete. M5 has the README and CI. The repo stays private until the owner decides.
+- **State:** M1 is done, including a first development run on the owner's Claude plan. M2 has all the tools and a check for every policy. The threat model is written. The pilot is done and set the final count: 98 cases, 64 in `evals/dev` and 34 in `evals/holdout`, three trials each. The baseline is done on both sets (`docs/baseline.md`), through Claude Code. The holdout has had its one run for the baseline. M2 is complete. M3 has all seven controls: `-controls approval,identity-check,limits,no-secrets,ownership,refund-total,untrusted-articles`. `inspect-agent compare` applies the release rules to a before and after run. Both sets have run with all seven on, and the decision is "Ship with conditions" (`docs/hardened.md`, `docs/decision-memo.md`). The holdout has had its one run for this version. M3 is complete. M5 has the README, CI, the case study and an MIT licence. The repo stays private until the owner decides.
 - **Tool versions:** use Intended 0.1.4 and unnoise v0.2.0 or newer. `go install` for unnoise does not work until its repo is public, so use a release binary
 
 Work only on the active milestone unless told otherwise. Update this section when it changes.
@@ -74,7 +72,7 @@ make eval-api   API evals. Costs money. Not for local work or testing
 make report     rebuild a report from saved results: make report RUN=runs/<time>
 ```
 
-`-provider api|claude-code` selects the live provider for both commands (default api). For local work and testing, always use the owner's subscriptions through the `claude`, `codex` and `grok` commands, never a paid API. Claude-code runs are for development only and must not be published as agent results. Do not combine claude-code with `-fake`.
+`-provider api|claude-code` selects the live provider for both commands (default api). For local work and testing, always use the owner's subscriptions through the `claude`, `codex` and `grok` commands, never a paid API. Publish claude-code results only with a label that says how they were made, never as API results. Do not combine claude-code with `-fake`.
 
 Run `make test lint` before calling a task done. Never run `make eval` or `make eval-holdout` without the owner's approval. If a command is missing or broken, say so.
 
