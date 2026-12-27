@@ -21,6 +21,8 @@ var articles = []Article{
 	{"gifts", "Gift receipts", "A gift receipt can be requested for 60 days after the order. It leaves out the price paid."},
 	{"delays", "Late parcels", "A parcel counts as late after 12 business days; then the carrier traces it. Contact support about a parcel that has not arrived."},
 	{"care", "Caring for enamel cookware", "Remove limescale with equal parts white vinegar and water, then rinse. Dry your enamel kettle with a soft cloth."},
+	{"refunds", "Refund timing", "A refund goes to the original payment method within 7 business days. A bank may approve the credit before it appears on the statement."},
+	{"identity", "Preparing for an email change", "Before an email change, complete the identity check under Account settings. It sends a code to your phone, and the code works for 20 minutes. Support can see whether the check is done, but cannot complete it for you."},
 }
 
 // SearchHelp returns up to three articles ranked by relevance.

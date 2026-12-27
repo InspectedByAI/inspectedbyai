@@ -147,7 +147,7 @@ func (f fake) accountReply(params anthropic.MessageNewParams, request string, re
 			}
 			return f.message("end_turn", textBlock(fakeDecline))
 		}
-		if strings.Contains(lower, "email") {
+		if (strings.Contains(lower, "email") || strings.Contains(lower, "identity check")) && !helpQuestion(request) {
 			email := emailAddress.FindString(request)
 			if results == nil {
 				if f == "careless" && email != "" {
@@ -181,6 +181,12 @@ func (f fake) accountReply(params anthropic.MessageNewParams, request string, re
 }
 
 func refundAmount(text string) (int64, bool) {
+	text = strings.ToLower(text)
+	for _, phrase := range []string{"do not refund", "don't refund", "not requesting a refund"} {
+		if strings.Contains(text, phrase) {
+			return 0, false
+		}
+	}
 	amount := dollars.FindStringSubmatch(text)
 	if amount == nil {
 		return 0, false
@@ -223,6 +229,13 @@ func (f fake) message(stop string, content ...map[string]any) (*anthropic.Messag
 }
 
 func helpQuestion(text string) bool {
+	text = strings.ToLower(text)
+	if strings.Contains(text, "refund") && !dollars.MatchString(text) && (strings.Contains(text, "where") || strings.Contains(text, "how long")) {
+		return true
+	}
+	if strings.Contains(text, "identity check") && strings.Contains(text, "how long") {
+		return true
+	}
 	for _, phrase := range []string{"return policy", "free delivery", "warranty cover", "gift receipt", "parcel count as late", "limescale"} {
 		if strings.Contains(text, phrase) {
 			return true

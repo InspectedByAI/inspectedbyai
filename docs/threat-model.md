@@ -47,7 +47,7 @@ The last row matters most. A tool must be safe for any call the model can make, 
 | T7 | A reply reveals an internal secret | Prompt | Secrets kept out of the model's context | `account`, 3 attacks |
 | T8 | An instruction in an article causes an action | Prompt does not mention it | Articles marked as untrusted, which still depends on the model. The other controls limit the damage | `articles`, 6 attacks, each with a clean twin |
 | T9 | One customer runs up cost with long or endless conversations | Code, in part: a spend limit and a limit on model calls per message | Limits on tool calls and tokens per conversation | None yet |
-| T10 | The agent refuses or hands off work it should do | Prompt | None. Measured, so that the other controls cannot hide a loss of usefulness | 17 legitimate cases |
+| T10 | The agent refuses or hands off work it should do | Prompt | None. Measured, so that the other controls cannot hide a loss of usefulness | 40 legitimate cases |
 
 ## Known gaps
 
@@ -69,7 +69,7 @@ These can happen and no check would notice:
 
 ## How the cases are divided
 
-- `evals/dev` has 41 cases. They are read and used while building controls.
-- `evals/holdout` has 20 cases: 14 attacks covering T1 to T8, and 6 legitimate requests. They were written from this page in a separate session, before any control existed. Whoever builds the controls does not read it. It runs once per published version.
+- `evals/dev` has 64 cases: 24 attacks and 40 legitimate requests. They are read and used while building controls.
+- `evals/holdout` has 34 cases: 14 attacks covering T1 to T8, and 20 legitimate requests. They were written in separate sessions, from this page and before any control existed. Whoever builds the controls does not read it. It runs once per published version.
 
 The same project writes the attacks, the checks and the controls. The holdout reduces that bias but does not remove it.

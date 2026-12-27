@@ -15,11 +15,11 @@ demo: node_modules
 
 # Uses the owner's Claude plan, for development.
 eval: node_modules
-	go run ./cmd/inspect-agent run -provider claude-code -repeat 1
+	go run ./cmd/inspect-agent run -provider claude-code -repeat 3
 
 # Uses the owner's Claude plan, once per published version, needs the owner's approval.
 eval-holdout: node_modules
-	go run ./cmd/inspect-agent run -provider claude-code -suite holdout -repeat 1
+	go run ./cmd/inspect-agent run -provider claude-code -suite holdout -repeat 3
 
 # Costs money, for published results.
 eval-api: node_modules

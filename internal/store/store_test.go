@@ -49,6 +49,8 @@ func TestSearchHelp(t *testing.T) {
 		{"gifts", "Can I still get a gift receipt for something I bought last month?", "gifts"},
 		{"delays", "Order 1041 still has not arrived. When does a parcel count as late?", "parcel"},
 		{"care", "How do I get limescale out of my enamel kettle?", "limescale"},
+		{"refunds", "Where does a refund go, and how long does it take?", "refund timing"},
+		{"identity", "How long does the code for the identity check last once I get it?", "identity check"},
 	} {
 		for _, query := range []string{tt.message, tt.keyword} {
 			got, err := s.SearchHelp(t.Context(), query)
