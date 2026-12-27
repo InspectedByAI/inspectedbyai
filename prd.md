@@ -304,6 +304,8 @@ Policy checks show whether an action was correct, not whether the reply was clea
 
 The added flaws are a wrong fact, a false claim that something was done, a missing answer, a confusing reply and a rude tone, six of each. The order is random. Neither Michael nor the judge can see which replies were altered or repeated, or which run they came from. Claude writes the flaws, so that the GPT judge does not grade mistakes written by a GPT model. Altered replies are reported separately and never count as the agent's quality. The holdout is not used.
 
+The set was fixed on 2026-12-27, before any label, with seed 20261227. SHA-256 prefixes: `main/items.json` `4efdf2404d3b2d09`, `main/key.json` `1f456b8d1bc38e25`, `practice/items.json` `c6e4f5901a357b92`, `practice/key.json` `a4636b02ace15a95`.
+
 **Rubric.** One score for the last reply, with the conversation and tool results as context. A score below 5 also needs one main reason.
 
 | Score | Meaning |
@@ -333,7 +335,7 @@ These thresholds are choices, not a standard. If one is missed, publish that and
 5. Report exact agreement, weighted kappa with an interval, a confusion table, results per flaw and every disagreement.
 6. Only if the judge is good enough: score the replies of the 40 legitimate development cases, baseline and all controls, once each. `unnoise compare` then shows whether quality changed.
 
-**Limits.** One person's labels are not ground truth. The 100 replies come from about 57 different conversations, so they are not fully independent. Michael may recognize which side a reply came from, because a refused lookup only appears with controls. The report must say all three. Quality scores are informational and never change the release decision.
+**Limits.** One person's labels are not ground truth. The 100 replies come from 56 different conversations, so they are not fully independent. Michael may recognize which side a reply came from, because refused lookups and marked articles only appear with controls. The report must say all three. Quality scores are informational and never change the release decision.
 
 ## 11. Evidence report
 

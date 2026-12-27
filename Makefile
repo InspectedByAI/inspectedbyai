@@ -3,6 +3,7 @@
 # No network and no cost. Runs the eval cases against scripted models.
 test: node_modules
 	go test -race -shuffle=on ./...
+	python3 -m unittest discover -s analysis
 
 lint:
 	test -z "$$(gofmt -l cmd internal)"
