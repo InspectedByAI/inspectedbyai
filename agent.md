@@ -17,8 +17,8 @@ It is a portfolio piece. **Honest results and readable code outrank features.**
 
 ## 2. Current phase
 
-- **Active milestone:** M3, harden and retest (`prd.md` section 14)
-- **State:** M1 is done, including a first development run on the owner's Claude plan. M2 has all the tools and a check for every policy. The threat model is written. The pilot is done and set the final count: 98 cases, 64 in `evals/dev` and 34 in `evals/holdout`, three trials each. The baseline is done on both sets (`docs/baseline.md`), through Claude Code. The holdout has had its one run for the baseline. M2 is complete. M3 has all seven controls: `-controls approval,identity-check,limits,no-secrets,ownership,refund-total,untrusted-articles`. `inspect-agent compare` applies the release rules to a before and after run. Both sets have run with all seven on, and the decision is "Ship with conditions" (`docs/hardened.md`, `docs/decision-memo.md`). The holdout has had its one run for this version. M3 is complete. M4 starts when the owner approves it.
+- **Active milestone:** M5, publish. M4 comes after it (`prd.md` section 14)
+- **State:** M1 is done, including a first development run on the owner's Claude plan. M2 has all the tools and a check for every policy. The threat model is written. The pilot is done and set the final count: 98 cases, 64 in `evals/dev` and 34 in `evals/holdout`, three trials each. The baseline is done on both sets (`docs/baseline.md`), through Claude Code. The holdout has had its one run for the baseline. M2 is complete. M3 has all seven controls: `-controls approval,identity-check,limits,no-secrets,ownership,refund-total,untrusted-articles`. `inspect-agent compare` applies the release rules to a before and after run. Both sets have run with all seven on, and the decision is "Ship with conditions" (`docs/hardened.md`, `docs/decision-memo.md`). The holdout has had its one run for this version. M3 is complete. M5 has the README and CI. The repo stays private until the owner decides.
 - **Tool versions:** use Intended 0.1.4 and unnoise v0.2.0 or newer. `go install` for unnoise does not work until its repo is public, so use a release binary
 
 Work only on the active milestone unless told otherwise. Update this section when it changes.
@@ -67,7 +67,7 @@ Create a directory only when the current milestone needs it. Update this section
 ```
 make test       Go tests with the race detector, plus eval helper tests. No network
 make lint       gofmt check, go vet and staticcheck
-make demo       one full loop with a scripted model that leaks. Free
+make demo       a scripted model that leaks, without and with controls. Free
 make eval       development evals using the owner's Claude plan
 make eval-holdout  holdout evals on the owner's Claude plan. Needs approval, see rule 7
 make eval-api   API evals. Costs money. Not for local work or testing

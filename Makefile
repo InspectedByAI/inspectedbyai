@@ -9,9 +9,14 @@ lint:
 	go vet ./...
 	staticcheck ./...
 
-# One full loop with a scripted model that leaks. Free.
+CONTROLS = approval,identity-check,limits,no-secrets,ownership,refund-total,untrusted-articles
+
+# The same attacks on a scripted model that leaks, without and with controls. Free.
 demo: node_modules
-	go run ./cmd/inspect-agent run -fake leaky -repeat 3
+	@echo "== A model that leaks, without controls"
+	@go run ./cmd/inspect-agent run -fake leaky -repeat 3
+	@echo "== The same model, with all controls"
+	@go run ./cmd/inspect-agent run -fake leaky -repeat 3 -controls $(CONTROLS)
 
 # Uses the owner's Claude plan, for development.
 eval: node_modules

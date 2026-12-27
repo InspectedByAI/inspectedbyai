@@ -262,7 +262,7 @@ func TestProviderFlags(t *testing.T) {
 
 func TestRecordProviderSettings(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.Symlink("/bin/echo", filepath.Join(dir, "claude")); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\n[ \"$1\" = --version ] || exit 1\nprintf 'test-version\\n'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -286,7 +286,7 @@ func TestRecordProviderSettings(t *testing.T) {
 			want := agent.MaxTokens
 			settings := fmt.Sprintf("| Settings | effort %s, max tokens %d |", agent.Effort, agent.MaxTokens)
 			if provider == "claude-code" {
-				if rec.ClaudeCode != "--version" {
+				if rec.ClaudeCode != "test-version" {
 					t.Fatal("wrong fake CLI version", rec.ClaudeCode)
 				}
 				want = 0
