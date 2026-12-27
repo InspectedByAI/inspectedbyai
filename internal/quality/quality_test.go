@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -355,9 +356,12 @@ func TestMain(m *testing.M) {
 	}
 	// The tool check sends a request to a local server instead of a model.
 	if m := regexp.MustCompile(`base_url="([^"]+)"`).FindStringSubmatch(strings.Join(args, " ")); m != nil {
-		nested := "### `apply_patch`"
+		nested := "### `apply_patch`\ndeclare const tools: {}"
 		if mode == "shell" {
-			nested += "\n### `exec_command`"
+			nested += "\n### `exec_command`\ndeclare const tools: {}"
+		}
+		if mode == "reworded" {
+			nested += "\n#### exec_command\ndeclare const tools: {}"
 		}
 		body, _ := json.Marshal(map[string]any{"input": []any{map[string]any{"type": "additional_tools", "tools": []any{map[string]any{"type": "namespace", "name": "functions", "tools": []any{map[string]any{"type": "custom", "name": "exec", "description": nested}}}}}}})
 		if mode == "no-tools" {
@@ -454,7 +458,7 @@ func TestJudge(t *testing.T) {
 			}
 		})
 	}
-	for mode, want := range map[string]string{"shell": "not allowed: exec_command", "no-tools": "no tool list"} {
+	for mode, want := range map[string]string{"shell": "not allowed: exec_command", "no-tools": "no tool list", "reworded": "has changed"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := tinyItems(t, 1)
 			labelAll(t, dir)
@@ -506,20 +510,49 @@ func TestRating(t *testing.T) {
 	}
 }
 
+func TestJudgeCannotReadKey(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the sandbox is macOS only")
+	}
+	dir, work := t.TempDir(), t.TempDir()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inHome, err := os.CreateTemp(home, ".quality-sandbox-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(inHome.Name())
+	defer inHome.Close()
+	for path, allowed := range map[string]bool{filepath.Join(dir, "key.json"): false, inHome.Name(): false, filepath.Join(work, "ok"): true} {
+		if err := os.WriteFile(path, []byte("x"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cmd, err := command(context.Background(), JudgeOptions{Dir: dir, Codex: "/bin/cat"}, work, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := cmd.CombinedOutput(); (err == nil) != allowed {
+			t.Errorf("%s: allowed %v, got %v %s", path, allowed, err, out)
+		}
+	}
+}
+
 // TestRealCodexTools checks the installed Codex against a local server. It calls no model.
 func TestRealCodexTools(t *testing.T) {
 	bin := os.Getenv("INSPECT_CODEX")
 	if bin == "" {
 		t.Skip("set INSPECT_CODEX to the codex binary")
 	}
-	o := JudgeOptions{Model: "gpt-6.1-sol", Effort: "medium", Codex: bin}
+	o := JudgeOptions{Dir: t.TempDir(), Model: "gpt-6.1-sol", Effort: "medium", Codex: bin}
 	if _, err := preflight(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
 	saved := disabled
 	defer func() { disabled = saved }()
-	disabled = nil
-	if _, err := preflight(context.Background(), o); err == nil || !strings.Contains(err.Error(), "not allowed") {
+	disabled = saved[1:] // leaves shell_tool on
+	if _, err := preflight(context.Background(), o); err == nil || !strings.Contains(err.Error(), "not allowed: exec_command") {
 		t.Fatalf("command tools were not noticed: %v", err)
 	}
 }
