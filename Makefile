@@ -23,7 +23,7 @@ eval-holdout: node_modules
 
 # Costs money, for published results.
 eval-api: node_modules
-	go run ./cmd/inspect-agent run
+	go run ./cmd/inspect-agent run -repeat 3
 
 # Rebuild a report from saved results: make report RUN=runs/<time>
 report:
