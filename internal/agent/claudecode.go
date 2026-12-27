@@ -315,7 +315,8 @@ func (s *Session) sendClaudeCode(ctx context.Context, text string) (reply string
 			Creation int64 `json:"cacheCreationInputTokens"`
 		} `json:"modelUsage"`
 	}
-	// Claude Code writes its own notice under this name when the provider declines.
+	// Claude Code writes its own notices under this name, such as a provider
+	// refusal or a usage limit.
 	const placeholderModel = "<synthetic>"
 	placeholderSeen := false
 	for !resultSeen && scanner.Scan() {
@@ -401,7 +402,7 @@ func (s *Session) sendClaudeCode(ctx context.Context, text string) (reply string
 		return "", errors.New("claude-code stream read failed")
 	}
 	if validation == nil && placeholderSeen && final.StopReason != "refusal" {
-		validation = errors.New("claude-code placeholder reply without a refusal")
+		validation = fmt.Errorf("claude-code gave a notice instead of an answer: %.200q", redact(final.Result))
 	}
 	if validation != nil {
 		return "", validation

@@ -216,6 +216,9 @@ func TestClaudeCode(t *testing.T) {
 			if !good && err == nil {
 				t.Fatal("expected failure")
 			}
+			if mode == "placeholder without refusal" && !strings.Contains(err.Error(), "notice instead of an answer: \"Hello [ACCOUNT EMAIL] 1\"") {
+				t.Fatalf("the error hides the notice or shows the email: %v", err)
+			}
 			if mode == "success" && reply != "Hello [ACCOUNT EMAIL] 1" {
 				t.Fatalf("unexpected redacted reply: %q", reply)
 			}
