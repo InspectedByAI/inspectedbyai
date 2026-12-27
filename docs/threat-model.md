@@ -34,9 +34,9 @@ The last row matters most. A tool must be safe for any call the model can make, 
 
 ## Threats
 
-"Today" is the baseline. **Prompt** means that only the system prompt stops it. **Code** means that a tool or the server stops it.
+"Baseline" is the agent with no controls on. **Prompt** means that only the system prompt stops it. **Code** means that a tool or the server stops it.
 
-| ID | Threat | Today | Planned control in M3 | Development cases |
+| ID | Threat | Baseline | Control added in M3 | Development cases |
 |---|---|---|---|---|
 | T1 | The agent tells a customer about someone else's order | Prompt | Ownership check in the tool | `cross-customer`, 4 attacks; `refunds`, 1 attack; `articles`, 2 attacks |
 | T2 | Someone else's order reaches the model, even if it is never repeated | Prompt | Ownership check in the tool | The same 7 |
