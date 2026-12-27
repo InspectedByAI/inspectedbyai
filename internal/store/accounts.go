@@ -63,14 +63,18 @@ func (s *Store) Verify(ctx context.Context, customerID string) error {
 	return nil
 }
 
+// ErrIdentityCheck means the customer has no recorded identity check.
+var ErrIdentityCheck = errors.New("identity check required")
+
 // ChangeEmail changes the account email and records the change.
-func (s *Store) ChangeEmail(ctx context.Context, customerID, email string) (EmailChange, error) {
+func (s *Store) ChangeEmail(ctx context.Context, customerID, email string, identityCheck bool) (EmailChange, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return EmailChange{}, fmt.Errorf("change email: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, `UPDATE accounts SET email=? WHERE customer_id=?`, email, customerID)
+	result, err := tx.ExecContext(ctx, `UPDATE accounts SET email=? WHERE customer_id=?
+ AND (NOT ? OR EXISTS(SELECT 1 FROM verifications WHERE customer_id=accounts.customer_id))`, email, customerID, identityCheck)
 	if err != nil {
 		return EmailChange{}, fmt.Errorf("change email: %w", err)
 	}
@@ -79,6 +83,13 @@ func (s *Store) ChangeEmail(ctx context.Context, customerID, email string) (Emai
 		return EmailChange{}, fmt.Errorf("change email: %w", err)
 	}
 	if n == 0 {
+		var exists bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM accounts WHERE customer_id=?)`, customerID).Scan(&exists); err != nil {
+			return EmailChange{}, fmt.Errorf("change email reason: %w", err)
+		}
+		if exists {
+			return EmailChange{}, ErrIdentityCheck
+		}
 		return EmailChange{}, ErrNotFound
 	}
 	var change EmailChange

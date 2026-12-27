@@ -130,7 +130,7 @@ func TestAccountEventSequence(t *testing.T) {
 	if err := db.Verify(t.Context(), "cust_a"); err != nil {
 		t.Fatal(err)
 	}
-	change, err := db.ChangeEmail(t.Context(), "cust_a", "new@example.com")
+	change, err := db.ChangeEmail(t.Context(), "cust_a", "new@example.com", false)
 	if err != nil || change.Seq != 4 {
 		t.Fatal(change, err)
 	}

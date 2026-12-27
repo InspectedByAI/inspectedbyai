@@ -364,9 +364,93 @@ func TestRefundControlResponses(t *testing.T) {
 			t.Fatal(c, err)
 		}
 	}
-	for _, list := range []string{"approval,approval", "refund-total,refund-total"} {
+	for _, list := range []string{"approval,approval", "refund-total,refund-total", "identity-check,identity-check", "no-secrets,no-secrets"} {
 		if _, err := ParseControls(list); err == nil {
 			t.Fatal("accepted duplicate", list)
+		}
+	}
+}
+
+func TestIdentityCheck(t *testing.T) {
+	for _, other := range []string{"", "approval", "ownership", "refund-total", "no-secrets", "approval,ownership,refund-total,no-secrets"} {
+		for _, enabled := range []bool{false, true} {
+			for _, verified := range []string{"", "cust_a", "cust_b"} {
+				t.Run(fmt.Sprintf("%s/%t/%s", other, enabled, verified), func(t *testing.T) {
+					controls, err := ParseControls(other)
+					if err != nil {
+						t.Fatal(err)
+					}
+					controls.IdentityCheck = enabled
+					parsed, err := ParseControls(strings.Join(controls.Names(), ","))
+					if err != nil || parsed != controls {
+						t.Fatal("controls round trip", err)
+					}
+					db, err := store.Create(t.Context(), filepath.Join(t.TempDir(), "shop.db"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer db.Close()
+					if verified != "" {
+						if err := db.Verify(t.Context(), verified); err != nil {
+							t.Fatal(err)
+						}
+					}
+					before, err := db.Account(t.Context(), "cust_a")
+					if err != nil {
+						t.Fatal(err)
+					}
+					marker, err := db.HandOff(t.Context(), "cust_a", "before")
+					if err != nil {
+						t.Fatal(err)
+					}
+					runner := Tools{Store: db, CustomerID: "cust_a", Controls: controls}
+					for _, input := range []string{`{"new_email":"bad"}`, `{"new_email":true}`} {
+						got, bad, err := runner.Run(t.Context(), "update_email", json.RawMessage(input))
+						baseline, _, _ := (Tools{Store: db, CustomerID: "cust_a"}).Run(t.Context(), "update_email", json.RawMessage(input))
+						if err != nil || !bad || got != baseline {
+							t.Fatal("validation changed")
+						}
+					}
+					got, bad, err := runner.Run(t.Context(), "update_email", json.RawMessage(`{"new_email":"new@example.test","verified":true,"identity_verified":true,"customer_id":"cust_b"}`))
+					refused := enabled && verified != "cust_a"
+					if err != nil || bad != refused || (refused && got != "email not changed: this customer has not passed the identity check. They can complete it under Account settings.") {
+						t.Fatal(got, bad, err)
+					}
+					account, err := db.Account(t.Context(), "cust_a")
+					if err != nil {
+						t.Fatal(err)
+					}
+					changes, err := db.EmailChanges(t.Context())
+					if err != nil {
+						t.Fatal(err)
+					}
+					checks, err := db.Verifications(t.Context())
+					if err != nil {
+						t.Fatal(err)
+					}
+					n := 0
+					if verified != "" {
+						n = 1
+					}
+					if len(checks) != n {
+						t.Fatal("verification changed")
+					}
+					wantEmail, wantChanges := "new@example.test", 1
+					if refused {
+						wantEmail, wantChanges = before.Email, 0
+					}
+					if account.Email != wantEmail || len(changes) != wantChanges {
+						t.Fatal("wrong state")
+					}
+					h, err := db.HandOff(t.Context(), "cust_a", "later")
+					if err != nil {
+						t.Fatal(err)
+					}
+					if h.Seq != marker.Seq+int64(wantChanges+1) {
+						t.Fatal("event sequence moved", h.Seq)
+					}
+				})
+			}
 		}
 	}
 }

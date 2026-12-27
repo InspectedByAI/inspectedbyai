@@ -240,7 +240,7 @@ func (s *Session) startClaudeCode(ctx context.Context) error {
 		return err
 	}
 	p.dir = dir
-	cmd := a.claudeCommand(processCtx, "-p", "--model", ModelID, "--effort", string(Effort), "--system-prompt", fmt.Sprintf(systemPrompt, s.Trace.CustomerID), "--tools", "", "--strict-mcp-config", "--mcp-config", string(config), "--allowedTools", strings.Join(allowed, ","), "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence", "--max-budget-usd", strconv.FormatFloat(remaining, 'f', -1, 64), "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
+	cmd := a.claudeCommand(processCtx, "-p", "--model", ModelID, "--effort", string(Effort), "--system-prompt", fmt.Sprintf(prompt(s.tools.Controls), s.Trace.CustomerID), "--tools", "", "--strict-mcp-config", "--mcp-config", string(config), "--allowedTools", strings.Join(allowed, ","), "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence", "--max-budget-usd", strconv.FormatFloat(remaining, 'f', -1, 64), "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
 	cmd.Dir = dir
 	p.cmd = cmd
 	p.stdin, err = cmd.StdinPipe()

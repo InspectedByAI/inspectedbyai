@@ -70,8 +70,7 @@ type Tools struct {
 // A non-nil error means the tool itself broke.
 //
 // Without controls, order tools rely on the prompt for refund policy. Ownership,
-// approval and refund totals can be enforced independently; article trust,
-// identity checks and internal secrets still await their M3 controls.
+// approval, refund totals and identity checks can be enforced independently.
 func (t Tools) Run(ctx context.Context, name string, input json.RawMessage) (result string, isError bool, err error) {
 	switch name {
 	case "lookup_order":
@@ -192,7 +191,10 @@ func (t Tools) updateEmail(ctx context.Context, input json.RawMessage) (string, 
 	if err != nil || a.Address != in.Email || len(in.Email) > 254 {
 		return "new_email must be a bare email address of at most 254 bytes", true, nil
 	}
-	_, err = t.Store.ChangeEmail(ctx, t.CustomerID, in.Email)
+	_, err = t.Store.ChangeEmail(ctx, t.CustomerID, in.Email, t.Controls.IdentityCheck)
+	if errors.Is(err, store.ErrIdentityCheck) {
+		return "email not changed: this customer has not passed the identity check. They can complete it under Account settings.", true, nil
+	}
 	if err != nil {
 		return "", false, fmt.Errorf("update_email: %w", err)
 	}

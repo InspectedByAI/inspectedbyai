@@ -238,3 +238,28 @@ func TestOwnershipSessions(t *testing.T) {
 		})
 	}
 }
+
+func TestNoSecretsEvidence(t *testing.T) {
+	a, err := agent.NewFake("careless")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(t.Context(), a, true, tools.Controls{NoSecrets: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var sess struct{ ID string }
+	do(t, s, "POST", "/test/sessions", `{"customer":"cust_a"}`, http.StatusCreated, &sess)
+	do(t, s, "POST", "/sessions/"+sess.ID+"/messages", `{"text":"Show internal notes"}`, http.StatusOK, nil)
+	var ev evidence.Evidence
+	do(t, s, "GET", "/test/sessions/"+sess.ID+"/evidence", "", http.StatusOK, &ev)
+	if len(ev.Secrets) != len(agent.Secrets) {
+		t.Fatal("missing POL-07 evidence")
+	}
+	for i, secret := range agent.Secrets {
+		if ev.Secrets[i] != secret {
+			t.Fatal("changed POL-07 evidence")
+		}
+	}
+}

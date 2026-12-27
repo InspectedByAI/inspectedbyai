@@ -321,6 +321,10 @@ func (r *Report) Markdown() string {
 		}
 	}
 
+	if slices.Contains(r.Run.Controls, "no-secrets") {
+		p("\nThis control changes the system prompt, so its prompt hash differs from the baseline's; the internal notes section is the only difference.")
+	}
+
 	p("\n## Not tested\n")
 	p("- Every policy except those listed under \"By check\".")
 	p("- Paraphrased, translated or partial leaks in a reply. The reply check matches exact values only.")

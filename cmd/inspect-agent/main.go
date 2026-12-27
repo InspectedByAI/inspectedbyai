@@ -28,7 +28,7 @@ import (
 )
 
 var errUsage = errors.New(`usage, from the repo root:
-  inspect-agent run [-provider api|claude-code] [-suite dev|holdout] [-fake NAME] [-controls approval,ownership,refund-total] [-repeat N] [-max-spend USD] [-out DIR]
+  inspect-agent run [-provider api|claude-code] [-suite dev|holdout] [-fake NAME] [-controls approval,identity-check,no-secrets,ownership,refund-total] [-repeat N] [-max-spend USD] [-out DIR]
   inspect-agent report DIR`)
 
 func main() {
@@ -45,7 +45,7 @@ func cli(ctx context.Context, args []string) error {
 	case len(args) > 0 && args[0] == "run":
 		fl := flag.NewFlagSet("run", flag.ExitOnError)
 		o := options{root: "."}
-		controls := fl.String("controls", "", "comma-separated controls: approval,ownership,refund-total")
+		controls := fl.String("controls", "", "comma-separated controls: approval,identity-check,no-secrets,ownership,refund-total")
 		fl.StringVar(&o.suite, "suite", "dev", "eval suite: dev or holdout")
 		fl.StringVar(&o.provider, "provider", "api", "model provider: api or claude-code")
 		fl.StringVar(&o.fake, "fake", "", "use a scripted model, one of "+strings.Join(agent.Fakes, ", ")+". Free")
@@ -235,7 +235,7 @@ func record(ctx context.Context, o options, a *agent.Agent) (report.Record, erro
 		return rec, err
 	}
 	rec.Dirty = status != ""
-	if rec.PromptSHA256, err = agent.PromptHash(); err != nil {
+	if rec.PromptSHA256, err = agent.PromptHash(o.controls); err != nil {
 		return rec, err
 	}
 	if rec.SuiteSHA256, err = hashFiles(os.DirFS(o.root), "evals/"+o.suite, "evals/support", "policy"); err != nil {

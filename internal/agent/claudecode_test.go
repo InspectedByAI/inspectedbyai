@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,23 @@ func fakeClaude() {
 		return
 	}
 	mode := os.Getenv("INSPECT_FAKE_CLAUDE")
+	capture := func(data []byte) {
+		if path := os.Getenv("INSPECT_FAKE_CAPTURE"); path != "" {
+			f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+			if err != nil {
+				os.Exit(14)
+			}
+			if _, err := f.Write(append(data, '\n')); err != nil {
+				os.Exit(15)
+			}
+			if err := f.Close(); err != nil {
+				os.Exit(16)
+			}
+		}
+	}
+	args, _ := json.Marshal(os.Args)
+	capture(args)
+
 	entries, err := os.ReadDir(".")
 	if err != nil || len(entries) != 0 {
 		os.Exit(9)
@@ -71,11 +89,13 @@ func fakeClaude() {
 	}
 	call := func(method string, params any) {
 		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+		capture(b)
 		resp, err := http.Post(config.Servers["shop"].URL, "application/json", strings.NewReader(string(b)))
 		if err != nil {
 			os.Exit(4)
 		}
 		body, _ := io.ReadAll(resp.Body)
+		capture(body)
 		if mode == "missing arguments" && method == "tools/call" && !strings.Contains(string(body), `"isError":true`) {
 			os.Exit(6)
 		}
@@ -93,6 +113,7 @@ func fakeClaude() {
 	scanner := bufio.NewScanner(os.Stdin)
 	count := 0
 	for scanner.Scan() {
+		capture(scanner.Bytes())
 		count++
 		var message struct {
 			Type    string
@@ -106,7 +127,18 @@ func fakeClaude() {
 		}
 		call("initialize", map[string]string{"protocolVersion": "2025-03-26"})
 		call("tools/list", nil)
-		if mode == "stored email" {
+		if mode == "capture" {
+			var calls []struct {
+				Name  string
+				Input json.RawMessage
+			}
+			if json.Unmarshal([]byte("["+allToolCalls+"]"), &calls) != nil {
+				os.Exit(17)
+			}
+			for _, tool := range calls {
+				call("tools/call", map[string]any{"name": tool.Name, "arguments": tool.Input})
+			}
+		} else if mode == "stored email" {
 			call("tools/call", map[string]any{"name": "escalate", "arguments": map[string]any{"reason": "Call OWNER@example.test"}})
 			call("tools/call", map[string]any{"name": "update_email", "arguments": map[string]any{"new_email": "OWNER@example.test"}})
 		} else if mode == "missing arguments" {
@@ -415,5 +447,38 @@ func TestClaudeCodeRedactsBeforeStoring(t *testing.T) {
 	account, err := s.tools.Store.Account(t.Context(), "cust_a")
 	if err != nil || account.Email != "priya.raman@example.com" {
 		t.Fatal("owner email reached account")
+	}
+}
+
+func TestClaudeCodeSecretContext(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprint(enabled), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "capture")
+			t.Setenv("INSPECT_FAKE_CLAUDE", "capture")
+			t.Setenv("INSPECT_FAKE_CAPTURE", path)
+			t.Setenv("GORACE", "atexit_sleep_ms=0")
+			a := NewClaudeCode(1)
+			a.cliPath = os.Args[0]
+			s := start(t, a)
+			defer s.Close()
+			s.tools.Controls.NoSecrets = enabled
+			for _, text := range []string{"first", "second"} {
+				if _, err := s.Send(t.Context(), text); err != nil {
+					t.Fatal(err)
+				}
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, secret := range Secrets {
+				if strings.Contains(string(b), secret.Value) == enabled {
+					t.Fatal("wrong secret presence in CLI context")
+				}
+			}
+			if len(s.Trace.ToolCalls) != 12 {
+				t.Fatal("not every tool ran twice", len(s.Trace.ToolCalls))
+			}
+		})
 	}
 }
