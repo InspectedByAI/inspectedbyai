@@ -27,7 +27,7 @@ Read more: [decision memo](docs/decision-memo.md) (one page), [before and after]
 
 ## Try it
 
-You need Go 1.26, Node 22.18 or newer, and make. It is free, needs no API key and takes a few seconds after the first download.
+You need Go 1.26, Node 22.18 or newer, and make. It is free and needs no API key. The first run downloads and compiles everything, which can take a minute or two. After that it takes seconds.
 
 ```sh
 git clone https://github.com/InspectedByAI/inspectedbyai
