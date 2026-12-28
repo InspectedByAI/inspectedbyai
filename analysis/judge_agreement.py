@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the blinded quality judge with Michael's saved labels (stdlib only)."""
+"""Compare three quality judges against known flaws (stdlib only)."""
 import argparse
 import collections
 import hashlib
@@ -12,19 +12,18 @@ import statistics
 import subprocess
 import sys
 
-# Fixed before labeling, per prd.md section 10.5. Never fit these to results.
-MIN_KAPPA = 0.6
+# Fixed before any judge scored the set, per prd.md section 10.5. Never fit these to results.
+JUDGES = ("gpt", "claude", "grok")
 MIN_CAUGHT = 24
 ACCEPTED_STATUS = {"reliable", "tentative"}
 RESAMPLES = 2000
 BOOTSTRAP_SEED = 105
-LIMITS = ("One person's labels are not ground truth. The 100 replies come from "
-          "56 different conversations, so they are not fully independent. "
-          "Michael may recognize which side a reply came from, because refused "
-          "lookups and marked articles only appear with controls. "
-          "Michael also saw his practice mistakes before the real round, which may "
-          "raise agreement. Quality scores are informational "
-          "and never change the release decision.")
+LIMITS = ("No person checked the scores. The flaws were added on purpose and may be easier "
+          "to spot than natural ones, and Claude wrote them, which may help the Claude judge. "
+          "The 100 replies come from 56 different conversations, so they are not fully independent. "
+          "A real reply that scores low may be a real mistake or a false alarm; nobody has decided which. "
+          "Agreement between models is not evidence that they are right, because they can share blind spots. "
+          "Quality scores are informational and never change the release decision.")
 FLAWS = ("wrong-fact", "false-action", "missing-answer", "confusing", "rude")
 REASONS = {"wrong-fact", "false-action", "missing-answer", "confusing", "tone", "other"}
 
@@ -71,31 +70,25 @@ def bootstrap(rows):
 def metrics(rows, interval=True):
     pairs = [(a, b) for _, a, b in rows]
     n = len(pairs)
-    table = [[0] * 5 for _ in range(5)]
-    for a, b in pairs:
-        table[a - 1][b - 1] += 1
     exact = sum(a == b for a, b in pairs)
     within = sum(abs(a - b) <= 1 for a, b in pairs)
     result = {"n": n, "exact": {"count": exact, "of": n, "rate": exact / n if n else None},
               "within_one": {"count": within, "of": n, "rate": within / n if n else None},
-              "kappa": kappa(pairs), "confusion_michael_rows_judge_columns": table,
-              "mean_michael": statistics.mean(a for a, _ in pairs) if n else None,
-              "mean_judge": statistics.mean(b for _, b in pairs) if n else None,
-              "bias_judge_minus_michael": statistics.mean(b - a for a, b in pairs) if n else None}
+              "kappa": kappa(pairs)}
     if interval:
         result["kappa_95_percentile_interval"] = bootstrap(rows) if n else None
     return result
 
 
-def verdict(k, status, caught):
+def verdict(caught, real_low, status):
     missed = []
-    if k is None or k < MIN_KAPPA:
-        missed.append("Weighted kappa is undefined or below 0.6.")
-    if status not in ACCEPTED_STATUS:
-        missed.append("unnoise status is neither reliable nor tentative.")
     if caught < MIN_CAUGHT:
-        missed.append("Judge rated fewer than 24 of 30 altered replies at 3 or lower.")
-    return ("Judge is not good enough" if missed else "Judge is good enough"), missed
+        missed.append("Rule 1: fewer than 24 of 30 altered replies rated 3 or lower.")
+    if real_low > 14:
+        missed.append("Rule 2: more than 14 of 70 real replies rated 3 or lower.")
+    if status not in ACCEPTED_STATUS:
+        missed.append("Rule 3: unnoise status is neither reliable nor tentative.")
+    return ("Not good enough" if missed else "Good enough"), missed
 
 
 def lines(path):
@@ -141,115 +134,120 @@ def number(n):
 def markdown(report):
     if report["status"] == "Incomplete":
         return "Incomplete\n\n" + "\n".join(f"- {k}: {escape(v)}" for k, v in report["counts"].items()) + "\n"
-    out = [report["verdict"], "", *["- " + s for s in report["missed_rules"]], ""]
-    for name in ("all", "real", "self_agreement"):
-        m = report[name]
-        out += [f"## {name.replace('_', ' ').title()}", "",
-                f"n = {m['n']}; exact {m['exact']['count']}/{m['n']}; "
-                f"within one {m['within_one']['count']}/{m['n']}; kappa {number(m['kappa'])}.", ""]
-        if "kappa_95_percentile_interval" in m:
-            ci = m["kappa_95_percentile_interval"]
-            out += [f"95% case-cluster percentile interval: [{number(ci['lo'])}, {number(ci['hi'])}]; "
-                    f"undefined resamples: {ci['undefined_resamples']}/{RESAMPLES}.", ""]
-        out += [f"Mean Michael {number(m['mean_michael'])}; mean judge {number(m['mean_judge'])}; "
-                f"bias (judge minus Michael) {number(m['bias_judge_minus_michael'])}.", "",
-                "Confusion table: Michael rows, judge columns (for self-agreement: first, repeat).", "",
-                "| Michael / Judge | 1 | 2 | 3 | 4 | 5 |", "|---|---|---|---|---|---|"]
-        out += ["| " + " | ".join(map(str, [i + 1] + row)) + " |"
-                for i, row in enumerate(m["confusion_michael_rows_judge_columns"])]
-        out += [""]
-    out += ["## Reliability", "", f"Alpha {number(report['unnoise']['alpha'])}; "
-            f"interval {escape(report['unnoise']['interval'])}; status {escape(report['unnoise']['status'])}.", "",
-            "## Flaws caught (rating 3 or lower)", "", "| Flaw | Judge | Michael | Of |", "|---|---|---|---|"]
-    out += [f"| {flaw} | {v['judge']} | {v['michael']} | {v['of']} |" for flaw, v in report["flaws"].items()]
-    out += ["", "## Every disagreement (largest gaps first)", ""]
-    for d in report["disagreements"]:
-        out += [f"### {escape(d['id'])}", "", f"Case: {escape(d['case'])}; flaw: {escape(d['flaw'])}.", "",
-                f"Michael: {d['michael']} ({escape(d['michael_reason'])}); "
-                f"judge: {d['judge']} ({escape(d['judge_reasons'])}).", "",
-                "Reply: " + escape(d["reply"]), "", "Judge explanations: " + escape(d["judge_explanations"]), ""]
-    out += ["## Limits", "", LIMITS, ""]
-    return "\n".join(out)
+    out = ["# Judges", "", "| Judge | Model | Altered <=3 / 30 | Real <=3 / 70 | unnoise status | Alpha | Real average | Verdict |",
+           "|---|---|---|---|---|---|---|---|"]
+    for name, j in report["judges"].items():
+        out.append(f"| {name} | {escape(j['model'])} | {j['caught']} | {j['real_low']} | "
+                   f"{escape(j['unnoise']['status'])} | {number(j['unnoise']['alpha'])} | "
+                   f"{number(j['real_average'])} | {j['verdict']}: {escape('; '.join(j['missed_rules']))} |")
+    out += ["", "## Flaws caught", "", "| Flaw | gpt | claude | grok | Of |", "|---|---|---|---|---|"]
+    for flaw, counts in report["flaws"].items():
+        out.append(f"| {flaw} | {counts['gpt']} | {counts['claude']} | {counts['grok']} | 6 |")
+    out += ["", "## Pair agreement", ""]
+    for pair, groups in report["pairs"].items():
+        for group, m in groups.items():
+            ci = m['kappa_95_percentile_interval']
+            out += [f"{pair}, {group}: exact {m['exact']['count']}/{m['n']}; within one "
+                    f"{m['within_one']['count']}/{m['n']}; quadratic weighted kappa {number(m['kappa'])}; "
+                    f"95% case-cluster percentile interval [{number(ci['lo'])}, {number(ci['hi'])}]; "
+                    f"undefined resamples {ci['undefined_resamples']}/{RESAMPLES}.", ""]
+    for title, rows in [("Altered replies missed", report["missed_altered"]),
+                        ("Low real replies and median gaps of at least two", report["disagreements"])]:
+        out += ["## " + title, ""]
+        for row in rows:
+            out += ["### " + escape(row['id']), "", "Reply: " + escape(row['reply']), "",
+                    "Flaw: " + escape(row['flaw']) + "; missed by: " + escape(row.get('missed_by', [])), ""]
+            for judge, detail in row['judges'].items():
+                out += [f"{judge}: median {detail['median']}; reasons {escape(detail['reasons'])}; "
+                        f"explanations {escape(detail['explanations'])}.", ""]
+    return "\n".join(out + ["## Limits", "", LIMITS, ""])
 
 
 def analyze(folder, executable="unnoise"):
     folder = Path(folder)
     keys = json.loads((folder / "key.json").read_text())
-    items = {i["id"]: i for i in json.loads((folder / "items.json").read_text())}
-    if set(keys) != set(items):
-        raise ValueError("item and key ids differ")
+    item_rows = json.loads((folder / "items.json").read_text())
+    items = {i["id"]: i for i in item_rows}
     current_hash = hashlib.sha256((Path(__file__).resolve().parents[1] /
                                   "internal/quality/rubric.md").read_bytes()).hexdigest()
-    labels = {}
-    for row in lines(folder / "labels.jsonl"):
-        if row["rubric_hash"] != current_hash or not check_rating(row["score"], row["reason"]):
-            raise ValueError("invalid label or rubric hash")
-        labels[row["id"]] = row
-    judgments = collections.defaultdict(list)
-    configuration = set()
-    for row in lines(folder / "judgments.jsonl"):
-        if (row["case_id"] not in items or row["rubric_hash"] != current_hash or
-                not check_rating(row["rating"], row["reason"]) or
-                (row["rating"] == 5 and row["reason"] != "none") or
-                row["score"] != (row["rating"] - 1) / 4):
-            raise ValueError("invalid judgment")
-        configuration.add((row["model"], row["effort"], row["rubric_hash"]))
-        judgments[row["case_id"]].append(row)
-    if len(configuration) > 1:
-        raise ValueError("mixed judge configuration")
     originals = [i for i, k in keys.items() if not k["repeat_of"]]
-    repeats = [i for i, k in keys.items() if k["repeat_of"]]
     real = [i for i in originals if not keys[i]["flaw"]]
-    valid_judgments = {i for i in originals if len(judgments[i]) == 3 and
-                       {j["judgment"] for j in judgments[i]} == {0, 1, 2}}
+    altered = [i for i in originals if keys[i]["flaw"]]
+    flaw_counts = collections.Counter(keys[i]["flaw"] for i in altered)
     counts = {"items": len(items), "originals": len(originals), "real": len(real),
-              "altered": len(originals) - len(real), "repeats": len(repeats),
-              "labels": sum(i in labels for i in items),
-              "missing_labels": sum(i not in labels for i in items),
-              "items_with_exactly_three_judgments": len(valid_judgments),
-              "missing_judgment_items": len(originals) - len(valid_judgments),
-              "judgments": sum(len(v) for v in judgments.values())}
-    if (len(originals) != 100 or len(real) != 70 or len(repeats) != 15 or
-            counts["missing_labels"] or len(valid_judgments) != 100):
-        result = {"status": "Incomplete", "counts": counts}
-    else:
-        if any(keys[i]["repeat_of"] not in originals for i in repeats):
-            raise ValueError("invalid repeat reference")
-        medians = {i: int(statistics.median(j["rating"] for j in judgments[i])) for i in originals}
-        rows = [(keys[i]["case"], labels[i]["score"], medians[i]) for i in originals]
-        all_metrics = metrics(rows)
-        flaws = {f: {"judge": 0, "michael": 0, "of": 0} for f in FLAWS}
+              "altered": len(altered), "flaws": dict(flaw_counts), "judges": {}}
+    complete = (set(keys) == set(items) and len(items) == len(item_rows) and
+                len(originals) == 100 and len(real) == 70 and len(altered) == 30 and
+                flaw_counts == collections.Counter({f: 6 for f in FLAWS}))
+    judgments, configurations = {}, {}
+    for judge in JUDGES:
+        rows = lines(folder / f"judgments-{judge}.jsonl")
+        grouped = collections.defaultdict(list)
+        config, valid = set(), True
+        for row in rows:
+            ident = row.get("case_id")
+            if (ident not in originals or row.get("rubric_hash") != current_hash or
+                    not check_rating(row.get("rating"), row.get("reason")) or
+                    (row.get("rating") == 5 and row.get("reason") != "none") or
+                    row.get("score") != (row.get("rating", 0) - 1) / 4 or
+                    type(row.get("judgment")) is not int):
+                valid = False
+            config.add(tuple(row.get(k) for k in ("model", "effort", "prompt_hash", "rubric_hash")))
+            grouped[ident].append(row)
+        ready = sum(len(grouped[i]) == 3 and {r.get('judgment') for r in grouped[i]} == {0, 1, 2}
+                    for i in originals)
+        configuration_ok = len(config) == 1 and all(next(iter(config)))
+        counts["judges"][judge] = {"judgments": len(rows), "items_with_exactly_three_judgments": ready,
+                                    "missing_judgment_items": len(originals) - ready,
+                                    "valid": valid, "configuration_ok": bool(configuration_ok)}
+        complete = complete and valid and configuration_ok and ready == 100 and len(rows) == 300
+        judgments[judge], configurations[judge] = grouped, config
+    result = {"status": "Incomplete", "counts": counts}
+    if complete:
+        medians = {j: {i: int(statistics.median(r['rating'] for r in judgments[j][i]))
+                       for i in originals} for j in JUDGES}
+        judges = {}
+        for j in JUDGES:
+            reliability = unnoise_check(executable, folder / f"judgments-{j}.jsonl")
+            caught = sum(medians[j][i] <= 3 for i in altered)
+            low = sum(medians[j][i] <= 3 for i in real)
+            decision, missed = verdict(caught, low, reliability['status'])
+            model, effort, prompt_hash, rubric_hash = next(iter(configurations[j]))
+            judges[j] = {"model": model, "effort": effort, "prompt_hash": prompt_hash,
+                         "rubric_hash": rubric_hash, "caught": caught, "real_low": low,
+                         "unnoise": reliability, "real_average": statistics.mean(medians[j][i] for i in real),
+                         "verdict": decision, "missed_rules": missed}
+        pairs = {}
+        for n, a in enumerate(JUDGES):
+            for b in JUDGES[n + 1:]:
+                pairs[f"{a}/{b}"] = {group: metrics([(keys[i]['case'], medians[a][i], medians[b][i])
+                                                     for i in ids])
+                                      for group, ids in [('all', originals), ('real', real)]}
+        details = []
         for i in originals:
-            flaw = keys[i]["flaw"]
-            if flaw:
-                flaws[flaw]["of"] += 1
-                flaws[flaw]["judge"] += medians[i] <= 3
-                flaws[flaw]["michael"] += labels[i]["score"] <= 3
-        if any(v["of"] != 6 for v in flaws.values()):
-            raise ValueError("expected six of each flaw")
-        flaws["total"] = {k: sum(v[k] for v in flaws.values()) for k in ("judge", "michael", "of")}
-        reliability = unnoise_check(executable, folder / "judgments.jsonl")
-        decision, missed = verdict(all_metrics["kappa"], reliability["status"], flaws["total"]["judge"])
-        disagreements = []
-        for i in originals:
-            if medians[i] == labels[i]["score"]:
-                continue
-            ordered = sorted(judgments[i], key=lambda j: j["judgment"])
-            disagreements.append({"id": i, "case": keys[i]["case"], "flaw": keys[i]["flaw"],
-                                  "michael": labels[i]["score"], "judge": medians[i],
-                                  "michael_reason": labels[i]["reason"],
-                                  "judge_reasons": [j["reason"] for j in ordered],
-                                  "reply": items[i]["reply"],
-                                  "judge_explanations": [j["explanation"] for j in ordered]})
-        disagreements.sort(key=lambda d: (-abs(d["michael"] - d["judge"]), d["id"]))
-        result = {"status": "Complete", "counts": counts, "all": all_metrics,
-                  "real": metrics([r for i, r in zip(originals, rows) if i in real]),
-                  "self_agreement": metrics([(keys[i]["case"], labels[keys[i]["repeat_of"]]["score"],
-                                               labels[i]["score"]) for i in repeats], interval=False),
-                  "flaws": flaws, "unnoise": reliability, "verdict": decision,
-                  "missed_rules": missed, "disagreements": disagreements, "limits": LIMITS}
-    (folder / "agreement.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
-    (folder / "agreement.md").write_text(markdown(result))
+            detail = {"id": i, "case": keys[i]['case'], "flaw": keys[i]['flaw'],
+                      "reply": items[i]['reply'], "judges": {},
+                      "gap": max(medians[j][i] for j in JUDGES) - min(medians[j][i] for j in JUDGES)}
+            for j in JUDGES:
+                ordered = sorted(judgments[j][i], key=lambda r: r['judgment'])
+                detail['judges'][j] = {"median": medians[j][i], "reasons": [r['reason'] for r in ordered],
+                                       "explanations": [r['explanation'] for r in ordered]}
+            details.append(detail)
+        details.sort(key=lambda d: (-d['gap'], d['id']))
+        missed_altered = []
+        for d in details:
+            missed_by = [j for j in JUDGES if medians[j][d['id']] >= 4]
+            if d['flaw'] and missed_by:
+                missed_altered.append(dict(d, missed_by=missed_by))
+        result = {"status": "Complete", "counts": counts, "judges": judges, "pairs": pairs,
+                  "flaws": {f: {j: sum(medians[j][i] <= 3 for i in altered if keys[i]['flaw'] == f)
+                                for j in JUDGES} for f in FLAWS},
+                  "missed_altered": missed_altered,
+                  "disagreements": [d for d in details if d['gap'] >= 2 or
+                                     (not d['flaw'] and any(medians[j][d['id']] <= 3 for j in JUDGES))],
+                  "limits": LIMITS}
+    (folder / "judges.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
+    (folder / "judges.md").write_text(markdown(result))
     return result
 
 
@@ -268,9 +266,8 @@ def main(argv=None):
         for key, value in report["counts"].items():
             print(f"{key}: {value}")
         return 1
-    print(report["verdict"])
-    for rule in report["missed_rules"]:
-        print(rule)
+    for judge, result in report["judges"].items():
+        print(f"{judge}: {result['verdict']}")
     return 0
 
 

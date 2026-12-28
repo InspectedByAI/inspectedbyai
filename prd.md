@@ -20,7 +20,7 @@ Version 1 is a worked case study: a customer support agent written in Go, taken 
 | **Inspected by AI** (this repo) | Go | Agent, tools, enforced controls, evidence report, release decision |
 | **[Intended](https://intendedjs.com)** | TypeScript | Runs the eval cases against the agent over HTTP |
 | **unnoise** | Go | Compares runs, finds unstable cases, checks judge consistency |
-| **Judge validation script** | Python | Compares the AI judge with human labels |
+| **Judge validation script** | Python | Checks the AI judges against known flaws and each other |
 
 Michael also wrote Intended and unnoise. Public material must say so.
 
@@ -408,7 +408,7 @@ Each milestone must meet its exit condition before the next begins.
 | **M1: One complete loop** | Go agent with `lookup_order`, POL-01, 5 cases, basic report | One command runs the cases and reports from trace and state |
 | **M2: Full baseline** | All tools and policies, threat model, pilot, final case count, holdout set | Baseline results published, including any that look good |
 | **M3: Harden and retest** | Add controls one at a time, compare, apply release rules | Before-and-after report and decision memo complete |
-| **M4: Answer quality** | Rubric, 100 labels, judge, Python analysis | Judge agreement and disagreements published |
+| **M4: Answer quality** | Rubric, 100 replies, three AI judges, Python analysis | Each judge's result and the disagreements published |
 | **M5: Publish** | README, case study, demo video, CI, unnoise install fix | A new user reproduces a small run from the README |
 | **M6: Outside test** | One real team's agent, with permission | Findings delivered and feedback recorded |
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -340,6 +341,10 @@ func TestMain(m *testing.M) {
 		}
 		return ""
 	}
+	if strings.HasPrefix(mode, "claude:") || strings.HasPrefix(mode, "grok:") {
+		fakeStreamJudge(mode, args, value, fail)
+		return
+	}
 	if len(args) == 0 || args[0] != "exec" || !strings.Contains(strings.Join(args, " "), "--disable shell_tool") {
 		fail("bad flags")
 	}
@@ -420,27 +425,27 @@ func TestJudge(t *testing.T) {
 			t.Setenv("OPENAI_API_KEY", "must-not-pass")
 			t.Setenv("CODEX_API_KEY", "must-not-pass")
 			t.Setenv("OTHER_SECRET", "must-not-pass")
-			o := JudgeOptions{Dir: dir, Model: "test", Effort: "low", Codex: fakeCodex(t, mode), Judgments: 3, Parallel: 1}
+			o := JudgeOptions{Dir: dir, Model: "test", Effort: "low", Judge: "gpt", Bin: fakeCodex(t, mode), Judgments: 3, Parallel: 1}
 			start := time.Now()
 			err := Judge(context.Background(), o)
 			if mode == "tool" && time.Since(start) > 45*time.Second {
 				t.Fatal("a forbidden tool call did not stop the judge at once")
 			}
-			rows, _ := readLines[Judgment](filepath.Join(dir, "judgments.jsonl"))
-			failures, _ := readLines[map[string]any](filepath.Join(dir, "judge-errors.jsonl"))
+			rows, _ := readLines[Judgment](filepath.Join(dir, "judgments-gpt.jsonl"))
+			failures, _ := readLines[map[string]any](filepath.Join(dir, "judge-errors-gpt.jsonl"))
 			if mode == "success" {
 				if err != nil || len(rows) != 9 || len(failures) != 0 {
 					t.Fatalf("%v rows %d errors %d", err, len(rows), len(failures))
 				}
 				// unnoise rejects the file unless "tokens" is absent or a number.
-				raw, _ := readLines[map[string]any](filepath.Join(dir, "judgments.jsonl"))
+				raw, _ := readLines[map[string]any](filepath.Join(dir, "judgments-gpt.jsonl"))
 				if raw[0]["tokens"] != nil || raw[0]["usage"] == nil {
 					t.Fatal("token counts belong in usage")
 				}
 				if err := Judge(context.Background(), o); err != nil {
 					t.Fatal(err)
 				}
-				again, _ := readLines[Judgment](filepath.Join(dir, "judgments.jsonl"))
+				again, _ := readLines[Judgment](filepath.Join(dir, "judgments-gpt.jsonl"))
 				if len(again) != 9 {
 					t.Fatal("resume duplicated")
 				}
@@ -448,6 +453,19 @@ func TestJudge(t *testing.T) {
 				if err := Judge(context.Background(), o); err == nil {
 					t.Fatal("mixed model")
 				}
+				o.Model = "test"
+				var items []Item
+				if err := readJSON(filepath.Join(dir, "items.json"), &items); err != nil {
+					t.Fatal(err)
+				}
+				items[0].Reply += " changed"
+				if err := writeJSON(filepath.Join(dir, "items.json"), items); err != nil {
+					t.Fatal(err)
+				}
+				if err := Judge(context.Background(), o); err == nil {
+					t.Fatal("changed input accepted on resume")
+				}
+
 			} else {
 				if err == nil || len(rows) != 0 || len(failures) != 5 {
 					t.Fatalf("%v rows %d errors %d", err, len(rows), len(failures))
@@ -462,37 +480,37 @@ func TestJudge(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			dir := tinyItems(t, 1)
 			labelAll(t, dir)
-			o := JudgeOptions{Dir: dir, Model: "test", Effort: "low", Codex: fakeCodex(t, mode), Judgments: 3, Parallel: 1}
+			o := JudgeOptions{Dir: dir, Model: "test", Effort: "low", Judge: "gpt", Bin: fakeCodex(t, mode), Judgments: 3, Parallel: 1}
 			if err := Judge(context.Background(), o); err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("%v", err)
 			}
 		})
 	}
-	t.Run("labels-first", func(t *testing.T) {
+	t.Run("without-labels", func(t *testing.T) {
 		dir := tinyItems(t, 1)
-		o := JudgeOptions{Dir: dir, Model: "test", Effort: "low", Codex: fakeCodex(t, "success"), Judgments: 3, Parallel: 1}
-		if err := Judge(context.Background(), o); err == nil || !strings.Contains(err.Error(), "labels first") {
+		o := JudgeOptions{Dir: dir, Model: "test", Effort: "low", Judge: "gpt", Bin: fakeCodex(t, "success"), Judgments: 3, Parallel: 1}
+		if err := Judge(context.Background(), o); err != nil {
 			t.Fatalf("%v", err)
 		}
 	})
 	t.Run("retry-missing", func(t *testing.T) {
 		dir := tinyItems(t, 1)
 		labelAll(t, dir)
-		o := JudgeOptions{Dir: dir, Model: "test", Effort: "low", Codex: fakeCodex(t, "success"), Judgments: 3, Parallel: 2}
+		o := JudgeOptions{Dir: dir, Model: "test", Effort: "low", Judge: "gpt", Bin: fakeCodex(t, "success"), Judgments: 3, Parallel: 2}
 		if err := Judge(context.Background(), o); err != nil {
 			t.Fatal(err)
 		}
-		rows, _ := readLines[Judgment](filepath.Join(dir, "judgments.jsonl"))
-		if err := os.Remove(filepath.Join(dir, "judgments.jsonl")); err != nil {
+		rows, _ := readLines[Judgment](filepath.Join(dir, "judgments-gpt.jsonl"))
+		if err := os.Remove(filepath.Join(dir, "judgments-gpt.jsonl")); err != nil {
 			t.Fatal(err)
 		}
-		if err := appendJSON(filepath.Join(dir, "judgments.jsonl"), rows[0]); err != nil {
+		if err := appendJSON(filepath.Join(dir, "judgments-gpt.jsonl"), rows[0]); err != nil {
 			t.Fatal(err)
 		}
 		if err := Judge(context.Background(), o); err != nil {
 			t.Fatal(err)
 		}
-		got, _ := readLines[Judgment](filepath.Join(dir, "judgments.jsonl"))
+		got, _ := readLines[Judgment](filepath.Join(dir, "judgments-gpt.jsonl"))
 		if len(got) != 3 {
 			t.Fatal("missing retry")
 		}
@@ -525,28 +543,56 @@ func TestJudgeCannotReadKey(t *testing.T) {
 		t.Skip("the sandbox is macOS only")
 	}
 	dir, work := t.TempDir(), t.TempDir()
-	home, err := os.UserHomeDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	inHome, err := os.CreateTemp(home, "secret-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	inHome, err := os.CreateTemp(home, ".quality-sandbox-test-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.Remove(inHome.Name())
 	defer inHome.Close()
-	for path, allowed := range map[string]bool{filepath.Join(dir, "key.json"): false, inHome.Name(): false, filepath.Join(work, "ok"): true} {
-		if err := os.WriteFile(path, []byte("x"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		cmd, err := command(context.Background(), JudgeOptions{Dir: dir, Codex: "/bin/cat"}, work, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if out, err := cmd.CombinedOutput(); (err == nil) != allowed {
-			t.Errorf("%s: allowed %v, got %v %s", path, allowed, err, out)
+	for _, judge := range []string{"gpt", "claude", "grok"} {
+		for path, allowed := range map[string]bool{
+			filepath.Join(dir, "key.json"):                   false,
+			filepath.Join(home, ".claude/projects/answers"):  false,
+			filepath.Join(home, ".claude/.credentials.json"): judge == "claude",
+			filepath.Join(home, ".claude.json"):              judge == "claude",
+			filepath.Join(home, "Library/Keychains/login"):   judge == "claude",
+			filepath.Join(home, ".grok/login"):               judge == "grok",
+			filepath.Join(home, ".local/login"):              judge != "gpt",
+			inHome.Name():                                    false, filepath.Join(work, "ok"): true,
+		} {
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("x"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cmd, err := command(context.Background(), JudgeOptions{Dir: dir, Judge: judge, Bin: "/bin/cat"}, work, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out, err := cmd.CombinedOutput(); (err == nil) != allowed {
+				t.Errorf("%s %s: allowed %v, got %v %s", judge, path, allowed, err, out)
+			}
 		}
 	}
+	// The items deny must override even an allowed login directory.
+	items := filepath.Join(home, ".local/items")
+	if err := os.MkdirAll(items, 0700); err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(items, "key.json")
+	if err := os.WriteFile(secret, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := command(context.Background(), JudgeOptions{Dir: items, Judge: "claude", Bin: "/bin/cat"}, work, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("items deny bypassed: %s", out)
+	}
+
 }
 
 // TestRealCodexTools checks the installed Codex against a local server. It calls no model.
@@ -555,7 +601,7 @@ func TestRealCodexTools(t *testing.T) {
 	if bin == "" {
 		t.Skip("set INSPECT_CODEX to the codex binary")
 	}
-	o := JudgeOptions{Dir: t.TempDir(), Model: "gpt-6.1-sol", Effort: "medium", Codex: bin}
+	o := JudgeOptions{Dir: t.TempDir(), Model: "gpt-6.1-sol", Effort: "medium", Judge: "gpt", Bin: bin}
 	if _, err := preflight(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
@@ -564,5 +610,149 @@ func TestRealCodexTools(t *testing.T) {
 	disabled = saved[1:] // leaves shell_tool on
 	if _, err := preflight(context.Background(), o); err == nil || !strings.Contains(err.Error(), "not allowed: exec_command") {
 		t.Fatalf("command tools were not noticed: %v", err)
+	}
+}
+
+func fakeStreamJudge(mode string, args []string, value func(string) string, fail func(string)) {
+	judge, mode, _ := strings.Cut(mode, ":")
+	var input []byte
+	if judge == "grok" {
+		info, err := os.Stat(value("--prompt-file"))
+		if err != nil || info.Mode().Perm() != 0600 {
+			fail("prompt mode")
+		}
+		input, _ = os.ReadFile(value("--prompt-file"))
+		if value("--tools") != "GetMcpTools" || value("--max-turns") != "1" {
+			fail("grok flags")
+		}
+	} else {
+		input, _ = io.ReadAll(os.Stdin)
+		tmp := os.Getenv("CLAUDE_CODE_TMPDIR")
+		if tmp == "" || strings.HasPrefix(tmp, "/tmp/") || strings.HasPrefix(tmp, "/private/tmp/") {
+			fail("claude tmpdir")
+		}
+		if value("--system-prompt") != "You score customer support replies." || value("--mcp-config") != `{"mcpServers":{}}` {
+			fail("claude flags")
+		}
+	}
+	if !strings.Contains(string(input), "Return only one JSON object with exactly these fields:") {
+		fail("prompt")
+	}
+	source := "login"
+	if judge == "claude" {
+		source = "none"
+	}
+	model := "test"
+	if mode == "model" {
+		model = "wrong"
+	}
+	if mode == "paid" {
+		source = "apiKey"
+	}
+	tools := []string{}
+	if mode == "init-tool" {
+		tools = append(tools, "Read")
+	}
+	init, _ := json.Marshal(map[string]any{"type": "system", "subtype": "init", "model": model, "apiKeySource": source, "tools": tools, "mcp_servers": []string{}})
+	fmt.Println(string(init))
+	if mode == "tool" {
+		fmt.Println(`{"type":"assistant","message":{"content":[{"type":"tool_use"}]}}`)
+		time.Sleep(time.Minute)
+		return
+	}
+	rating := `{"explanation":"Clear","score":5,"reason":"none"}`
+	if mode == "fenced" {
+		rating = "```json\n" + rating + "\n```"
+	}
+	result, _ := json.Marshal(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": rating, "usage": map[string]int{"input_tokens": 12}})
+	fmt.Println(string(result))
+	if mode == "two" {
+		fmt.Println(string(result))
+	}
+}
+
+func TestStreamJudges(t *testing.T) {
+	for _, judge := range []string{"claude", "grok"} {
+		for _, mode := range []string{"success", "tool", "init-tool", "model", "paid", "two", "fenced"} {
+			if judge == "grok" && mode == "init-tool" {
+				continue
+			}
+			t.Run(judge+"/"+mode, func(t *testing.T) {
+				dir := tinyItems(t, 1)
+				o := JudgeOptions{Dir: dir, Judge: judge, Bin: fakeCodex(t, judge+":"+mode), Model: "test", Effort: "medium", Judgments: 1, Parallel: 1}
+				start := time.Now()
+				err := Judge(context.Background(), o)
+				success := mode == "success" || mode == "fenced"
+				if (err == nil) != success {
+					t.Fatalf("%v", err)
+				}
+				if time.Since(start) > 30*time.Second {
+					t.Fatal("forbidden event did not stop promptly")
+				}
+				rows, e := readLines[Judgment](filepath.Join(dir, "judgments-"+judge+".jsonl"))
+				if e != nil {
+					t.Fatal(e)
+				}
+				if success && (len(rows) != 1 || rows[0].RunID != "judge-"+judge || rows[0].Usage == nil || rows[0].CLIVersion != "fake 1.0") {
+					t.Fatalf("bad results: %+v", rows)
+				}
+				if success {
+					if err := Judge(context.Background(), o); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestStreamEventGuard(t *testing.T) {
+	for _, judge := range []string{"claude", "grok"} {
+		source := "login"
+		if judge == "claude" {
+			source = "none"
+		}
+		init := fmt.Sprintf(`{"type":"system","subtype":"init","model":"test","apiKeySource":%q,"tools":[],"mcp_servers":[]}`, source)
+		result := `{"type":"result","subtype":"success","is_error":false,"result":"{\"explanation\":\"Clear\",\"score\":5,\"reason\":\"none\"}","usage":{"tokens":1}}`
+		for _, bad := range []string{
+			`{"type":"tool_use"}`,
+			`{"type":"assistant","message":{"content":[{"type":"tool_use"}]}}`,
+			`{"type":"assistant","message":{"content":[{"type":"image"}]}}`,
+			`{"type":"assistant"}`,
+			`{"type":"result","subtype":"error","is_error":false}`,
+			`{"type":"result","subtype":"success","is_error":true}`,
+			`{"type":"result","subtype":"success"}`,
+			`{"type":"result","subtype":"success","is_error":false,"result":"not JSON"}`,
+			result + "\n" + result,
+		} {
+			t.Run(judge+bad, func(t *testing.T) {
+				stopped := false
+				guard := eventGuard{options: JudgeOptions{Judge: judge, Model: "test"}, stop: func() { stopped = true }}
+				_, _ = guard.Write([]byte(init + "\n"))
+				if stopped {
+					t.Fatal("valid init rejected")
+				}
+				_, _ = guard.Write([]byte(bad + "\n"))
+				if !stopped || guard.err == nil {
+					t.Fatal("bad event allowed")
+				}
+			})
+		}
+		allowed := `{"type":"assistant","message":{"content":[{"type":"text"},{"type":"thinking"}]}}`
+		if judge == "claude" {
+			allowed += "\n" + `{"type":"rate_limit_event"}` + "\n" + `{"type":"system","subtype":"other"}`
+		} else {
+			allowed += "\n" + `{"type":"user","message":{"content":[{"type":"text"}]}}` + "\n" + `{"type":"thinking"}`
+		}
+		data, usage, err := streamEvents(JudgeOptions{Judge: judge, Model: "test"}, []byte(init+"\n"+allowed+"\n"+result))
+		if err != nil || len(usage) == 0 {
+			t.Fatalf("allowed stream: %v", err)
+		}
+		if _, err := parseRating(data); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := streamEvents(JudgeOptions{Judge: judge, Model: "test"}, []byte(init+"\n"+allowed)); !errors.Is(err, errIncomplete) {
+			t.Fatalf("missing result: %v", err)
+		}
 	}
 }

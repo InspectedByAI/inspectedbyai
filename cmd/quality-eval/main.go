@@ -45,7 +45,8 @@ func run(ctx context.Context, args []string) error {
 		f.StringVar(&o.Dir, "dir", "", "items directory")
 		f.StringVar(&o.Model, "model", "", "judge model")
 		f.StringVar(&o.Effort, "effort", "", "reasoning effort")
-		f.StringVar(&o.Codex, "codex", "codex", "Codex executable")
+		f.StringVar(&o.Judge, "judge", "", "gpt, claude or grok (required)")
+		f.StringVar(&o.Bin, "bin", "", "judge executable")
 		f.IntVar(&o.Judgments, "judgments", 3, "judgments per item")
 		f.IntVar(&o.Parallel, "parallel", 3, "concurrent processes")
 		if err := f.Parse(args[1:]); err != nil {
