@@ -29,7 +29,9 @@ type ToolCall struct {
 	Turn    int             `json:"turn"`
 }
 type Item struct {
-	ID        string     `json:"id"`
+	ID string `json:"id"`
+	// SignedIn is empty in the 100-reply set, which was fixed before it was added.
+	SignedIn  string     `json:"signed_in_customer_id,omitempty"`
 	Messages  []Message  `json:"messages"`
 	ToolCalls []ToolCall `json:"tool_calls"`
 	Reply     string     `json:"reply"`
