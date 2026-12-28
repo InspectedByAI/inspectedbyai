@@ -80,7 +80,7 @@ I set the goals, the rules and the limits, and approved each step. AI coding too
 ## What I would do next
 
 1. Ask someone outside the project to write new attacks.
-2. Measure the quality of the replies, not only the actions. The agent still tells customers about instructions hidden in help articles, which is harmless here and confusing for them.
+2. Stop the agent telling customers about instructions hidden in help articles, which is harmless here and confusing for them. [Three AI judges](answer-quality.md), tested against known flaws first, marked it down. They found no meaningful change in ordinary replies after the controls were added.
 3. Run the same cases through the API, and on a second model.
 
 Details: [baseline](baseline.md), [before and after](hardened.md), [threat model](threat-model.md), [policy](../policy/policy.md).

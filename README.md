@@ -19,6 +19,8 @@ The example is a customer support agent for a made-up store, written in Go. It l
 
 **The agent looked safe and was not.** It opened other customers' orders, then politely declined to share them. Reading its replies would have shown nothing wrong. Only its judgment protected the data, so the check now happens inside the tool.
 
+**The controls did not make ordinary replies worse.** An AI judge, [tested first](docs/answer-quality.md) against replies with known flaws, scored them 4.97 out of 5 before and 4.99 after.
+
 The other rules were never broken in these runs, so for those controls the proof is direct tests, not this table.
 
 > These runs used `claude-opus-5-6` through Claude Code, which adds its own text to the prompt. They do not describe the same agent running through the API.
