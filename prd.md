@@ -339,6 +339,7 @@ Also reported, with no threshold: weighted kappa between each pair of judges, ea
    - A second run of 45 judge calls with that rubric fixed those errors, but the judge then marked down two correct replies about refund timing, because the new rules said refunds were immediate. That line was corrected. A third run of 45 calls gave all ten unaltered replies a median of 5 and all five altered replies 3 or lower.
    - Michael was shown the altered practice replies and what he had missed. The rubric was then frozen, before the first label in the real set: SHA-256 prefix `debce0d8945ab010`.
 3. Run the Claude and Grok judges on the same 15 practice replies. If the judges differ because the rubric is unclear, fix the rubric, rerun all three on the practice replies and freeze it again. The 100 are never used to adjust anything.
+   - Result, 2026-12-27, 45 calls per judge: every judge gave all ten unaltered replies a median of 5. GPT and Claude caught all five flaws. Grok caught four and rated the rude reply 4, which is a different opinion and not unclear wording. The rubric was not changed.
 4. The three judges score the 100 once.
 5. Report each judge against the three rules, results per flaw, agreement between judges and the replies they disagree on.
 6. Only if the GPT judge is good enough, because a Claude judge might favor Claude's replies: score the replies of the 40 legitimate development cases, baseline and all controls, once each. `unnoise compare` then shows whether quality changed.

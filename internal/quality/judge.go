@@ -87,13 +87,15 @@ func sandboxProfile(o JudgeOptions) (string, error) {
 		return "", err
 	}
 	paths := []string{home, "/tmp", cmp.Or(o.Dir, "/tmp")}
+	var denied []string // folders inside ~/.grok with earlier conversations
 	switch o.Judge {
 	case "gpt":
 		paths = append(paths, cmp.Or(os.Getenv("CODEX_HOME"), filepath.Join(home, ".codex")))
 	case "claude":
-		paths = append(paths, filepath.Join(home, ".local"), filepath.Join(home, ".claude.json"), filepath.Join(home, ".claude/.credentials.json"), filepath.Join(home, "Library/Keychains"))
+		paths = append(paths, filepath.Join(home, ".local/bin"), filepath.Join(home, ".local/share/claude"), filepath.Join(home, ".claude.json"), filepath.Join(home, ".claude/.credentials.json"), filepath.Join(home, "Library/Keychains"))
 	case "grok":
-		paths = append(paths, filepath.Join(home, ".local"), filepath.Join(home, ".grok"))
+		paths = append(paths, filepath.Join(home, ".local/bin"), filepath.Join(home, ".grok"))
+		denied = []string{"agent-host/projects", "sessions", "memory-v2", "memtrace", "logs", "plugin-data"}
 	}
 	for i, p := range paths {
 		if p, err = filepath.Abs(p); err != nil {
@@ -107,6 +109,13 @@ func sandboxProfile(o JudgeOptions) (string, error) {
 	profile := fmt.Sprintf(`(version 1)(allow default)(deny file-read-data (subpath %s) (subpath %s))`, paths[0], paths[1])
 	for _, p := range paths[3:] {
 		profile += fmt.Sprintf(`(allow file-read-data (subpath %s))`, p)
+	}
+	for _, name := range denied {
+		dir, err := strconv.Unquote(paths[len(paths)-1])
+		if err != nil {
+			return "", err
+		}
+		profile += fmt.Sprintf(`(deny file-read-data (subpath %s))`, strconv.Quote(filepath.Join(dir, name)))
 	}
 	return profile + fmt.Sprintf(`(deny file-read-data (subpath %s))`, paths[2]), nil
 }

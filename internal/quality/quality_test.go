@@ -558,8 +558,12 @@ func TestJudgeCannotReadKey(t *testing.T) {
 			filepath.Join(home, ".claude.json"):              judge == "claude",
 			filepath.Join(home, "Library/Keychains/login"):   judge == "claude",
 			filepath.Join(home, ".grok/login"):               judge == "grok",
-			filepath.Join(home, ".local/login"):              judge != "gpt",
-			inHome.Name():                                    false, filepath.Join(work, "ok"): true,
+			filepath.Join(home, ".local/bin/tool"):           judge != "gpt",
+			filepath.Join(home, ".local/share/other/x"):      false,
+			filepath.Join(home, ".grok/sessions/x"):          false,
+			// Grok keeps a transcript of every earlier judgment here.
+			filepath.Join(home, ".grok/agent-host/projects/x"): false,
+			inHome.Name(): false, filepath.Join(work, "ok"): true,
 		} {
 			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 				t.Fatal(err)
@@ -577,7 +581,7 @@ func TestJudgeCannotReadKey(t *testing.T) {
 		}
 	}
 	// The items deny must override even an allowed login directory.
-	items := filepath.Join(home, ".local/items")
+	items := filepath.Join(home, ".local/bin/items")
 	if err := os.MkdirAll(items, 0700); err != nil {
 		t.Fatal(err)
 	}
