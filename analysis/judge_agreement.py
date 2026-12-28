@@ -21,7 +21,9 @@ BOOTSTRAP_SEED = 105
 LIMITS = ("One person's labels are not ground truth. The 100 replies come from "
           "56 different conversations, so they are not fully independent. "
           "Michael may recognize which side a reply came from, because refused "
-          "lookups and marked articles only appear with controls. The report must say all three. Quality scores are informational "
+          "lookups and marked articles only appear with controls. "
+          "Michael also saw his practice mistakes before the real round, which may "
+          "raise agreement. Quality scores are informational "
           "and never change the release decision.")
 FLAWS = ("wrong-fact", "false-action", "missing-answer", "confusing", "rude")
 REASONS = {"wrong-fact", "false-action", "missing-answer", "confusing", "tone", "other"}
