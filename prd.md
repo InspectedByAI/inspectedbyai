@@ -341,7 +341,7 @@ Also reported, with no threshold: weighted kappa between each pair of judges, ea
 3. Run the Claude and Grok judges on the same 15 practice replies. If the judges differ because the rubric is unclear, fix the rubric, rerun all three on the practice replies and freeze it again. The 100 are never used to adjust anything.
    - Result, 2026-12-27, 45 calls per judge: every judge gave all ten unaltered replies a median of 5. GPT and Claude caught all five flaws. Grok caught four and rated the rude reply 4, which is a different opinion and not unclear wording. The rubric was not changed.
 4. The three judges score the 100 once.
-5. Report each judge against the three rules, results per flaw, agreement between judges and the replies they disagree on.
+5. Report each judge against the three rules, results per flaw, agreement between judges and the replies they disagree on. Done on 2026-12-27: all three passed, see `docs/answer-quality.md`.
 6. Only if the GPT judge is good enough, because a Claude judge might favor Claude's replies: score the replies of the 40 legitimate development cases, baseline and all controls, once each. `unnoise compare` then shows whether quality changed.
 
 **Limits.** No person checked the scores. The flaws were added on purpose and may be easier to spot than natural ones, and Claude wrote them, which may help the Claude judge. The 100 replies come from 56 different conversations, so they are not fully independent. A real reply that scores low may be a real mistake or a false alarm; nobody has decided which. The report must say all four. Quality scores are informational and never change the release decision.

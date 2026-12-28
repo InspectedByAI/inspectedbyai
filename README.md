@@ -23,7 +23,7 @@ The other rules were never broken in these runs, so for those controls the proof
 
 > These runs used `claude-opus-5-6` through Claude Code, which adds its own text to the prompt. They do not describe the same agent running through the API.
 
-Read more: [case study](docs/case-study.md), [decision memo](docs/decision-memo.md) (one page), [before and after](docs/hardened.md), [baseline](docs/baseline.md), [threat model](docs/threat-model.md).
+Read more: [case study](docs/case-study.md), [decision memo](docs/decision-memo.md) (one page), [before and after](docs/hardened.md), [baseline](docs/baseline.md), [testing the AI judges](docs/answer-quality.md), [threat model](docs/threat-model.md).
 
 ## Try it
 
