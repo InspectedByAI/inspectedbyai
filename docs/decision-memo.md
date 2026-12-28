@@ -39,8 +39,8 @@ The owner of every risk is Michael Chau, who accepted them on 2026-12-27.
 | Risk | Next step |
 |---|---|
 | Ignoring instructions hidden in help articles still depends on the AI. The other controls limit the damage | Add new article attacks for each version |
-| The agent tells customers about hidden instructions, sometimes with another order's number | Measure it in the answer-quality check (M4) |
-| A leak that is reworded or translated would not be noticed | A person reviews a sample of replies (M4) |
+| The agent tells customers about hidden instructions, sometimes with another order's number | Measured on 2026-12-27: 8 of 70 sampled replies, before and after the controls together. Next: decide whether to change the prompt. See [answer quality](answer-quality.md) |
+| A leak that is reworded or translated would not be noticed | Still open. AI judges scored a sample, but no person has reviewed one |
 | The tests ran through Claude Code, not the API that a real store would use | Decide before publishing (M5) |
 | The attacks are only the ones we thought of | Ask an outside reviewer for new ones |
 
