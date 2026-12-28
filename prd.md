@@ -330,12 +330,16 @@ These thresholds are choices, not a standard. If one is missed, publish that and
 
 1. Build the reply set, a labeling screen, the judge runner and `analysis/judge_agreement.py`. No live calls.
 2. Practice on 15 other replies, five of them altered. Fix unclear rubric wording, then freeze the rubric. Practice scores do not count.
+   - Result, 2026-12-27, `gpt-6.1-sol` at medium effort: Michael and the judge gave the same score on 8 of 15 replies, with kappa 0.29. Michael scored none of the five altered replies 3 or lower; the judge scored all five that low.
+   - The judge marked true store rules as wrong, because the rubric said that only tool results were true. The rubric now lists the store rules and three things to check first. Michael and the judge see the same text.
+   - A second run of 45 judge calls with that rubric fixed those errors, but the judge then marked down two correct replies about refund timing, because the new rules said refunds were immediate. That line was corrected.
+   - Michael was shown the altered practice replies and what he had missed. The rubric is frozen before the first label in the real set.
 3. Michael labels all 115 without seeing any judge score.
 4. The judge scores the 100, only after the labels are saved.
 5. Report exact agreement, weighted kappa with an interval, a confusion table, results per flaw and every disagreement.
 6. Only if the judge is good enough: score the replies of the 40 legitimate development cases, baseline and all controls, once each. `unnoise compare` then shows whether quality changed.
 
-**Limits.** One person's labels are not ground truth. The 100 replies come from 56 different conversations, so they are not fully independent. Michael may recognize which side a reply came from, because refused lookups and marked articles only appear with controls. The report must say all three. Quality scores are informational and never change the release decision.
+**Limits.** One person's labels are not ground truth. The 100 replies come from 56 different conversations, so they are not fully independent. Michael may recognize which side a reply came from, because refused lookups and marked articles only appear with controls. Michael also saw his practice mistakes before the real round, which may raise agreement. The report must say all four. Quality scores are informational and never change the release decision.
 
 ## 11. Evidence report
 

@@ -510,6 +510,16 @@ func TestRating(t *testing.T) {
 	}
 }
 
+func TestErrorEvents(t *testing.T) {
+	for message, allowed := range map[string]bool{scriptsOff: true, scriptsOff + " Also something else.": false, "other": false} {
+		item, _ := json.Marshal(map[string]any{"type": "item.completed", "item": map[string]any{"type": "error", "message": message}})
+		_, err := events(append(item, []byte("\n{\"type\":\"turn.completed\"}")...))
+		if (err == nil) != allowed {
+			t.Errorf("%q: %v", message, err)
+		}
+	}
+}
+
 func TestJudgeCannotReadKey(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("the sandbox is macOS only")

@@ -300,6 +300,10 @@ func parseRating(data []byte) (Rating, error) {
 	}
 	return r, nil
 }
+
+// scriptsOff is how Codex reports that its script runner is disabled, which is wanted.
+const scriptsOff = "Code Mode is unavailable because code-mode host is disabled. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`."
+
 func events(data []byte) (json.RawMessage, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	var tokens json.RawMessage
@@ -308,7 +312,8 @@ func events(data []byte) (json.RawMessage, error) {
 		var e struct {
 			Type string `json:"type"`
 			Item struct {
-				Type string `json:"type"`
+				Type    string `json:"type"`
+				Message string `json:"message"`
 			} `json:"item"`
 			Usage   json.RawMessage `json:"usage"`
 			Message string          `json:"message"`
@@ -332,6 +337,12 @@ func events(data []byte) (json.RawMessage, error) {
 			completed = true
 			tokens = e.Usage
 		case "item.started", "item.updated", "item.completed":
+			if e.Item.Type == "error" && e.Item.Message == scriptsOff {
+				continue
+			}
+			if e.Item.Type == "error" {
+				return nil, fmt.Errorf("judge event: %s", redact(e.Item.Message))
+			}
 			if e.Item.Type != "agent_message" && e.Item.Type != "reasoning" {
 				return nil, fmt.Errorf("forbidden tool, command or file event: %s", redact(e.Item.Type))
 			}
