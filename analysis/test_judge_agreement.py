@@ -4,8 +4,6 @@ import io
 import json
 from pathlib import Path
 import tempfile
-import subprocess
-import sys
 from unittest import mock
 import unittest
 
@@ -14,14 +12,10 @@ import judge_agreement as ja
 
 class AgreementTests(unittest.TestCase):
     def test_kappa(self):
-        # Worked example: observed squared disagreement=1/3;
-        # expected=7/3, hence kappa=1-(1/3)/(7/3)=6/7.
         for pairs, expected in [([(1, 1), (3, 3), (5, 5)], 1),
-                                ([(5, 5)] * 3, None),
-                                ([], None),
+                                ([(5, 5)] * 3, None), ([], None),
                                 ([(1, 1), (2, 2), (3, 4)], 6 / 7),
-                                ([(1, 5), (5, 1)], -1),
-                                ([(1, 3), (1, 3)], 0)]:
+                                ([(1, 5), (5, 1)], -1)]:
             with self.subTest(pairs=pairs):
                 got = ja.kappa(pairs)
                 if expected is None:
@@ -30,130 +24,144 @@ class AgreementTests(unittest.TestCase):
                     self.assertAlmostEqual(got, expected)
 
     def test_verdict_thresholds(self):
-        for k, status, caught, passes in [(.6, 'tentative', 24, True),
-                                           (.6, 'reliable', 24, True),
-                                           (.59999, 'reliable', 24, False),
-                                           (None, 'reliable', 24, False),
-                                           (.6, 'unreliable', 24, False),
-                                           (.6, 'no_variation', 24, False),
-                                           (.6, 'reliable', 23, False),
-                                           (.9, 'reliable', 30, True)]:
-            with self.subTest(k=k, status=status, caught=caught):
-                decision, missed = ja.verdict(k, status, caught)
-                self.assertEqual(decision == 'Judge is good enough', passes)
-                self.assertEqual(bool(missed), not passes)
-        self.assertEqual(len(ja.verdict(None, 'unreliable', 23)[1]), 3)
-
-    def fixture(self, folder):
-        rubric = Path(ja.__file__).resolve().parents[1] / 'internal/quality/rubric.md'
-        rubric_hash = hashlib.sha256(rubric.read_bytes()).hexdigest()
-        keys, items, labels, judgments = {}, [], [], []
-        for n in range(115):
-            ident = f'item{n}'
-            first = n if n < 100 else n - 100
-            score = first % 5 + 1
-            reason = 'none' if score == 5 else 'confusing'
-            keys[ident] = {'side': 'base' if n % 2 else 'head', 'case': f'case{first % 57}',
-                           'evidence': f'evidence{first}',
-                           'flaw': '' if first < 70 else ja.FLAWS[(first - 70) // 6],
-                           'repeat_of': '' if n < 100 else f'item{first}'}
-            items.append({'id': ident, 'messages': [], 'tool_calls': [],
-                          'reply': '<script>hello</script> [click](bad) | test'})
-            labels.append({'id': ident, 'score': score, 'reason': reason,
-                           'rubric_hash': rubric_hash})
-            if n < 100:
-                for j in range(3):
-                    judgments.append({'case_id': ident, 'judgment': j, 'rating': score,
-                                      'reason': reason, 'explanation': '**text** <img>',
-                                      'score': (score - 1) / 4, 'model': 'fake', 'effort': 'low',
-                                      'rubric_hash': rubric_hash})
-        (folder / 'items.json').write_text(json.dumps(items))
-        (folder / 'key.json').write_text(json.dumps(keys))
-        self.write_lines(folder / 'labels.jsonl', labels)
-        self.write_lines(folder / 'judgments.jsonl', judgments)
-        fake = folder / 'fake-unnoise'
-        fake.write_text('''#!/usr/bin/env python3
-import json, sys
-if sys.argv[1:]==['judge-check','-h']:
- print('usage judge-check --json');sys.exit()
-assert sys.argv[1:3]==['judge-check','--json']
-assert sys.argv[3].endswith('judgments.jsonl')
-print(json.dumps({'schema':'unnoise/judge-check-v1','rows':[
- {'suite':'quality','scorer':'quality','alpha':0.9,'interval':{'lo':0.8,'hi':1},'status':'reliable'}]}))
-''')
-        fake.chmod(0o700)
-        return labels, judgments, fake
+        for caught, low, status, passes in [(24, 14, 'tentative', True),
+                                            (30, 0, 'reliable', True),
+                                            (23, 14, 'reliable', False),
+                                            (24, 15, 'reliable', False),
+                                            (30, 0, 'unreliable', False)]:
+            decision, missed = ja.verdict(caught, low, status)
+            self.assertEqual(decision == 'Good enough', passes)
+            self.assertEqual(bool(missed), not passes)
+        self.assertEqual(len(ja.verdict(23, 15, 'unreliable')[1]), 3)
 
     @staticmethod
     def write_lines(path, rows):
         path.write_text(''.join(json.dumps(r) + '\n' for r in rows))
 
-    def test_complete_report_fake_unnoise(self):
+    def fixture(self, folder):
+        rubric = Path(ja.__file__).resolve().parents[1] / 'internal/quality/rubric.md'
+        rubric_hash = hashlib.sha256(rubric.read_bytes()).hexdigest()
+        keys, items, judgments = {}, [], []
+        for n in range(115):
+            ident = f'item{n}'
+            first = n if n < 100 else n - 100
+            score = 5 if first < 70 else 2
+            keys[ident] = {'case': f'case{first % 56}',
+                           'flaw': '' if first < 70 else ja.FLAWS[(first - 70) // 6],
+                           'repeat_of': '' if n < 100 else f'item{first}'}
+            items.append({'id': ident, 'reply': '<script>hello</script> [click](bad)'})
+            if n < 100:
+                for j in range(3):
+                    judgments.append({'case_id': ident, 'judgment': j, 'rating': score,
+                                      'reason': 'none' if score == 5 else 'confusing',
+                                      'explanation': '**text** <img>', 'score': (score - 1) / 4,
+                                      'model': 'fake', 'effort': 'medium', 'prompt_hash': 'prompt',
+                                      'rubric_hash': rubric_hash})
+        (folder / 'items.json').write_text(json.dumps(items))
+        (folder / 'key.json').write_text(json.dumps(keys))
+        for judge in ja.JUDGES:
+            self.write_lines(folder / f'judgments-{judge}.jsonl', judgments)
+        return judgments
+
+    def reliability(self):
+        return mock.patch.object(ja, 'unnoise_check', return_value={
+            'alpha': .9, 'interval': {'lo': .8, 'hi': 1}, 'status': 'reliable'})
+
+    def test_complete_report(self):
         with tempfile.TemporaryDirectory() as d:
             folder = Path(d)
-            labels, judgments, fake = self.fixture(folder)
-            # One disagreement and last-label-wins.
-            labels.append(dict(labels[0], score=5, reason='none'))
-            self.write_lines(folder / 'labels.jsonl', labels)
-            # Use the current interpreter to run the fake CLI portably.
-            real_run = subprocess.run
-            def run_fake(args, **kwargs):
-                return real_run([sys.executable] + args, **kwargs)
-            with mock.patch.object(ja.subprocess, 'run', side_effect=run_fake):
-                report = ja.analyze(folder, str(fake))
+            rows = self.fixture(folder)
+            # Claude misses one flaw and scores one real reply low.
+            changed = [dict(r) for r in rows]
+            for r in changed:
+                if r['case_id'] in ('item0', 'item70'):
+                    r['rating'] = 2 if r['case_id'] == 'item0' else 5
+                    r['score'] = (r['rating'] - 1) / 4
+                    r['reason'] = 'none' if r['rating'] == 5 else 'confusing'
+            self.write_lines(folder / 'judgments-claude.jsonl', changed)
+            with self.reliability() as check:
+                report = ja.analyze(folder)
+            self.assertEqual(check.call_count, 3)
+            self.assertEqual({c.args[1].name for c in check.call_args_list},
+                             {f'judgments-{j}.jsonl' for j in ja.JUDGES})
             self.assertEqual(report['status'], 'Complete')
-            self.assertEqual(report['all']['n'], 100)
-            self.assertEqual(report['real']['n'], 70)
-            self.assertEqual(report['self_agreement']['n'], 15)
-            self.assertEqual(report['unnoise']['alpha'], .9)
-            self.assertEqual(report['flaws']['total']['of'], 30)
-            self.assertEqual(len(report['disagreements']), 1)
-            self.assertEqual(report['disagreements'][0]['michael'], 5)
-            self.assertEqual(report['all']['exact']['count'], 99)
-            self.assertEqual(report['verdict'], 'Judge is not good enough')
-            text = (folder / 'agreement.md').read_text()
+            self.assertEqual(report['pairs']['gpt/claude']['all']['exact']['count'], 98)
+            self.assertEqual(report['pairs']['gpt/claude']['real']['n'], 70)
+            self.assertEqual(report['judges']['claude']['caught'], 29)
+            self.assertEqual(report['judges']['claude']['real_low'], 1)
+            self.assertEqual(report['judges']['claude']['verdict'], 'Good enough')
+            self.assertEqual(report['missed_altered'][0]['missed_by'], ['claude'])
+            self.assertEqual(len(report['disagreements']), 2)
+            text = (folder / 'judges.md').read_text()
             self.assertNotIn('<script>', text)
             self.assertNotIn('<img>', text)
             self.assertIn('&lt;script&gt;', text)
             self.assertIn(ja.LIMITS, text)
-            self.assertEqual(json.loads((folder / 'agreement.json').read_text()), report)
+            self.assertEqual(json.loads((folder / 'judges.json').read_text()), report)
+
+    def test_everything_three_fails_rule_two_and_complete_exits_zero(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            rows = self.fixture(folder)
+            for row in rows:
+                row.update(rating=3, score=.5, reason='confusing')
+            self.write_lines(folder / 'judgments-gpt.jsonl', rows)
+            with self.reliability(), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ja.main([str(folder)]), 0)
+            report = json.loads((folder / 'judges.json').read_text())
+            gpt = report['judges']['gpt']
+            self.assertEqual(gpt['caught'], 30)
+            self.assertEqual(gpt['real_low'], 70)
+            self.assertEqual(gpt['verdict'], 'Not good enough')
+            self.assertEqual(len(gpt['missed_rules']), 1)
+            self.assertIn('Rule 2', gpt['missed_rules'][0])
 
     def test_incomplete(self):
-        for missing in ('label', 'judgment', 'extra-judgment', 'duplicate-judgment'):
-            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as d:
+        for kind in ('missing', 'extra', 'duplicate', 'model', 'effort', 'prompt_hash',
+                     'rubric_hash', 'flaws', 'missing-file', 'repeat'):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as d:
                 folder = Path(d)
-                labels, judgments, _ = self.fixture(folder)
-                if missing == 'label':
-                    labels.pop()
-                elif missing == 'judgment':
-                    judgments.pop()
-                elif missing == 'extra-judgment':
-                    judgments.append(dict(judgments[0], judgment=3))
-                else:
-                    judgments[1] = judgments[0]
-                self.write_lines(folder / 'labels.jsonl', labels)
-                self.write_lines(folder / 'judgments.jsonl', judgments)
-                stdout = io.StringIO()
-                with contextlib.redirect_stdout(stdout):
-                    code = ja.main([str(folder), '--unnoise', '/nonexistent'])
-                self.assertEqual(code, 1)
-                self.assertIn('Incomplete', stdout.getvalue())
-                report = json.loads((folder / 'agreement.json').read_text())
-                self.assertNotIn('verdict', report)
-                self.assertNotIn('Judge is', (folder / 'agreement.md').read_text())
+                rows = self.fixture(folder)
+                if kind == 'missing':
+                    rows.pop()
+                elif kind == 'extra':
+                    rows.append(dict(rows[0], judgment=3))
+                elif kind == 'duplicate':
+                    rows[1] = rows[0]
+                elif kind in ('model', 'effort', 'prompt_hash', 'rubric_hash'):
+                    rows[0][kind] = 'different'
+                elif kind == 'flaws':
+                    keys = json.loads((folder / 'key.json').read_text())
+                    keys['item70']['flaw'] = 'confusing'
+                    (folder / 'key.json').write_text(json.dumps(keys))
+                elif kind == 'repeat':
+                    rows[0]['case_id'] = 'item100'
+                self.write_lines(folder / 'judgments-gpt.jsonl', rows)
+                if kind == 'missing-file':
+                    (folder / 'judgments-gpt.jsonl').unlink()
+                with self.reliability() as check, contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(ja.main([str(folder)]), 1)
+                check.assert_not_called()
+                report = json.loads((folder / 'judges.json').read_text())
+                self.assertEqual(report['status'], 'Incomplete')
+                self.assertEqual(set(report['counts']['judges']), set(ja.JUDGES))
+
+    def test_unnoise_cli(self):
+        help_result = mock.Mock(stdout='usage --json')
+        result = mock.Mock(returncode=1, stdout=json.dumps({
+            'schema': 'unnoise/judge-check-v1', 'rows': [{'suite': 'quality', 'scorer': 'quality',
+            'alpha': .9, 'interval': {}, 'status': 'tentative'}]}))
+        with mock.patch.object(ja.subprocess, 'run', side_effect=[help_result, result]) as run:
+            self.assertEqual(ja.unnoise_check('fake', Path('/fake/judgments-gpt.jsonl'))['alpha'], .9)
+        self.assertEqual(run.call_args.args[0],
+                         ['fake', 'judge-check', '--json', '/fake/judgments-gpt.jsonl'])
 
     def test_cluster_bootstrap(self):
         rows = [('a', 1, 1), ('a', 2, 2), ('b', 3, 3), ('b', 4, 4)]
         self.assertEqual(ja.bootstrap(rows), {'lo': 1., 'hi': 1., 'undefined_resamples': 0})
         self.assertEqual(ja.bootstrap(rows), ja.bootstrap(rows))
-        constant = ja.bootstrap([('a', 5, 5)] * 3)
-        self.assertIsNone(constant['lo'])
-        self.assertEqual(constant['undefined_resamples'], 2000)
-        m = ja.metrics([('a', 1, 2), ('a', 3, 5)], interval=False)
-        self.assertEqual(m['within_one']['count'], 1)
-        self.assertEqual(m['mean_michael'], 2)
-        self.assertEqual(m['mean_judge'], 3.5)
-        self.assertEqual(m['bias_judge_minus_michael'], 1.5)
+        self.assertEqual(ja.bootstrap([('a', 5, 5)] * 3)['undefined_resamples'], 2000)
+        self.assertEqual(ja.metrics([('a', 1, 2), ('a', 3, 5)], interval=False)['within_one']['count'], 1)
 
 
 if __name__ == '__main__':

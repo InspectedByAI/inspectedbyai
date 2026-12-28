@@ -9,7 +9,7 @@ A case study that tests whether an AI agent follows its written policy. A Go sup
 - **Go:** agent, tools, controls and report
 - **TypeScript:** eval cases, run by Intended
 - **unnoise CLI:** statistical comparison
-- **Python:** one script comparing the AI judge with human labels
+- **Python:** one script checking the AI judges against known flaws and each other
 
 It is a portfolio piece. **Honest results and readable code outrank features.**
 
@@ -73,6 +73,12 @@ make eval-holdout  holdout evals on the owner's Claude plan. Needs approval, see
 make eval-api   API evals. Costs money. Not for local work or testing
 make report     rebuild a report from saved results: make report RUN=runs/<time>
 ```
+
+Quality judges use `go run ./cmd/quality-eval judge -dir DIR -judge gpt -model gpt-6.1-sol -effort medium`.
+Use `-judge claude -model claude-opus-5-6` or `-judge grok -model grok-4.7` for the other judges, also at medium effort.
+`-bin` overrides the executable; `-judgments` and `-parallel` default to 3. Labels are not required.
+These commands call live models and require the owner's approval. The runner writes separate `judgments-<judge>.jsonl` files.
+`python3 -B analysis/judge_agreement.py DIR` reads all three and writes `judges.json` and `judges.md`, without human labels.
 
 `-provider api|claude-code` selects the live provider for both commands (default api). For local work and testing, always use the owner's subscriptions through the `claude`, `codex` and `grok` commands, never a paid API. Publish claude-code results only with a label that says how they were made, never as API results. Do not combine claude-code with `-fake`.
 
