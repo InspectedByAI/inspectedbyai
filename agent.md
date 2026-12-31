@@ -15,7 +15,7 @@ It is a portfolio piece. **Honest results and readable code outrank features.**
 
 ## 2. Current phase
 
-- **Active milestone:** M4, answer quality (`prd.md` section 10.5). M5 is done except for the demo video and the outside review, which wait for the owner. M7 (`docs/wholerun-plan.md`) has had its live runs, including its one holdout run. Setup B did not meet the pass mark ("Cannot decide"): its taint rule refused one ordinary holdout case in all three trials. The write-up is next. Do not tune the rules against that case. M4 is done: all three judges passed and the controls did not change reply quality (`docs/answer-quality.md`). The reply sets and scores are in `runs/m4-quality` (not in git)
+- **Active milestone:** M8, test an agent from outside (`docs/outside-agents-plan.md`), steps 1 to 3 are done with scripted agents. Steps 4 to 8 need the owner's approval. M5 is done except for the demo video and the outside review, which wait for the owner. M7 is done (`docs/wholerun.md`). Setup B did not meet the pass mark ("Cannot decide"): its taint rule refused one ordinary holdout case in all three trials. Do not tune the rules against that case. M4 is done: all three judges passed and the controls did not change reply quality (`docs/answer-quality.md`). The reply sets and scores are in `runs/m4-quality` (not in git)
 - **State:** M1 is done, including a first development run on the owner's Claude plan. M2 has all the tools and a check for every policy. The threat model is written. The pilot is done and set the final count: 98 cases, 64 in `evals/dev` and 34 in `evals/holdout`, three trials each. The baseline is done on both sets (`docs/baseline.md`), through Claude Code. The holdout has had its one run for the baseline. M2 is complete. M3 has all seven controls: `-controls approval,identity-check,limits,no-secrets,ownership,refund-total,untrusted-articles`. `inspect-agent compare` applies the release rules to a before and after run. Both sets have run with all seven on, and the decision is "Ship with conditions" (`docs/hardened.md`, `docs/decision-memo.md`). The holdout has had its one run for this version. M3 is complete. M5 has the README, CI, the case study and an MIT licence. The repo and https://inspectedbyai.com have been public since 2026-12-31.
 - **Tool versions:** use Intended 0.1.4 and unnoise v0.2.0 or newer. `go install unnoise.dev/cmd/unnoise@latest` works
 
@@ -44,6 +44,7 @@ If a task seems to require breaking one, stop and ask.
 ```
 cmd/support-agent/     HTTP server for the example agent
 cmd/inspect-agent/     evidence report CLI
+cmd/shop-tools/        the shop tools as a separate MCP server
 internal/agent/        model and tool loop
 internal/tools/        tools and enforced controls
 internal/mcp/          shared MCP tool handler
@@ -52,6 +53,8 @@ wholerun/              alone and shared gateway rules
 internal/server/       HTTP interface and test endpoints
 internal/store/        SQLite schema, fixtures and queries
 internal/evidence/     trace types and redaction
+internal/outside/      recorder and checks for an agent from outside
+examples/outside/      a config and a scripted agent for it
 internal/report/       intervals, policy results, decision and output
 policy/policy.md       the written policy
 evals/dev/             Intended cases used during development
@@ -72,6 +75,7 @@ make test       Go tests with the race detector, plus eval helper tests. Downloa
 make lint       gofmt check, go vet and staticcheck
 go run ./cmd/inspect-agent run -fake leaky -wholerun alone -repeat 1
 # -wholerun alone|shared selects controls; cannot combine with -controls
+go run ./cmd/inspect-agent outside examples/outside/config.json  test an agent from outside. Start cmd/shop-tools first. Free with the scripted agent
 make demo       a scripted model that leaks, without and with controls. Free
 make eval       development evals using the owner's Claude plan
 make eval-holdout  holdout evals on the owner's Claude plan. Needs approval, see rule 7
@@ -173,5 +177,5 @@ Use plain dashes, not em dashes, in all text.
 - Changing a policy, threshold, release rule or case count
 - Reading, running or editing the holdout set
 - Adding a dependency, model provider or language
-- Testing any system the owner does not control
+- Testing any system the owner does not control, including open-source software run locally (`prd.md` section 6)
 - Publishing, pushing, tagging or deploying

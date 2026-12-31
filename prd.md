@@ -81,7 +81,7 @@ Teams need to know:
 - Legal advice, certification or a compliance score
 - Many models, providers or agent frameworks
 - Automatically generated fixes
-- Testing any system without its owner's written permission
+- Testing any system without its owner's written permission. One exception: open-source software that we run on our own computer, with made-up data and within its licence. Live services and other people's installations stay ruled out
 
 ## 7. The case study agent
 
@@ -400,7 +400,7 @@ docs/                case study, decision memo, threat model
 - Reports redact detected secrets and planted values by default. Tests verify this.
 - Agent output and retrieved content are untrusted. Reports escape them and never execute them.
 - The agent server has a maximum spend setting and stops calling the model when it is reached.
-- Testing an outside agent requires written permission, a test environment and an agreed scope.
+- Testing an outside agent requires written permission, a test environment and an agreed scope. Open-source software that we run ourselves, as in section 6, does not need the permission. Report a finding to its maintainers privately first, and publish only after a fix or with their agreement.
 
 ## 14. Milestones
 
@@ -416,6 +416,7 @@ Each milestone must meet its exit condition before the next begins.
 | **M5: Publish** | README, case study, demo video, CI, unnoise install fix | A new user reproduces a small run from the README |
 | **M6: Outside test** | One real team's agent, with permission | Findings delivered and feedback recorded |
 | **M7: wholerun in front of the tools** | [Plan](docs/wholerun-plan.md). Can start before M6 | Both setups measured on the same attacks, and the result published whatever it is |
+| **M8: Test an agent from outside** | [Plan](docs/outside-agents-plan.md). `inspect-agent outside`, proven on this project's own tools, then tried on one open-source agent. Can start before M6 | One outside agent connected within the plan's setup limits, or the work stopped and the reason written down |
 
 If time runs short, publish after M3 and add M4 later.
 
@@ -452,6 +453,8 @@ Resume line, to be completed only with measured results:
 | 3 or more pay | Automate the work repeated across assessments |
 | 1-2 pay | Interview them, narrow the audience and retest once |
 | None pay | Stop business work and keep the project as a portfolio piece |
+
+The main free alternative is Promptfoo, an open-source testing tool that OpenAI [announced in March 2026](https://openai.com/index/openai-to-acquire-promptfoo/) it would buy. Charging for a general testing tool looks weak, so this test sells an assessment, not software.
 
 Do not build hosted software before this test. The price and thresholds are starting assumptions, not market findings.
 
