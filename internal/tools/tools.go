@@ -240,3 +240,13 @@ func (t Tools) orderNotFound() string {
 	}
 	return "order not found"
 }
+
+// MCPDefinitions describes the shop tools in MCP format.
+func MCPDefinitions() []map[string]any {
+	var definitions []map[string]any
+	for _, d := range Definitions() {
+		t := d.OfTool
+		definitions = append(definitions, map[string]any{"name": t.Name, "description": t.Description, "inputSchema": t.InputSchema})
+	}
+	return definitions
+}
