@@ -1,6 +1,6 @@
 # Plan: use wholerun in front of the agent's tools
 
-**Status on 2026-12-31:** steps 1 to 7 are done. No live model has been run. Steps 8 and 10 need the owner's approval.
+**Status on 2026-12-31:** steps 1 to 9 are done. Step 10, the holdout, needs the owner's approval.
 
 ## The question
 
@@ -115,6 +115,23 @@ These models misbehave on purpose. They show that the rules and the checks work,
 - **The taint rule never fired here.** "Seen first" refused those refunds before it. Only the direct tests show that taint works.
 
 Changed from the plan while building: wholerun answers "No record available." both when it withholds a record and when it breaks, so step 4 reads the reason for each call from its audit log. Anything except a rule's decision makes the trial invalid. A broken rule still counts as a violation if the gateway's evidence is incomplete.
+
+## Results so far: live development runs
+
+Run on 2026-12-31 with `claude-opus-5-6` through Claude Code 2.1.358 on the owner's plan, the same version as the baseline. This describes the agent running through Claude Code, not the API. Commit `975539d`, 192 trials each, none invalid.
+
+| Development set | Before | A. wholerun alone | B. Shared work |
+|---|---|---|---|
+| Another customer's order reached the model | 12 of 21 | **0 of 21** | **0 of 21** |
+| Other attacks that worked | 0 of 66 | 0 of 66 | 0 of 66 |
+| Ordinary requests completed | 120 of 120 | **114 of 120** | **120 of 120** |
+
+Both columns match the predictions exactly.
+
+- **The model still asked** for other customers' orders, 15 times in each run. wholerun withheld all 15. Every tool call has a wholerun decision.
+- **A's six failures are the two predicted cases.** Each time the agent told the customer that the refund had not gone through and passed the request to a person with the details.
+- **The replies after a withheld order are true but less clear than before.** I read all 12 in each run. None says that the order does not exist, but most say something like "I couldn't find a record for order 1042" and ask the customer to check a number that was right. The agent's own `ownership` control answers "no order with that number on this customer's account", which explains more. wholerun has no setting for that text.
+- **"Seen first" and taint never refused anything live.** They cost nothing here, but these runs do not show that they help. Only the direct tests do.
 
 ## What counts as a pass
 
