@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/InspectedByAI/inspectedbyai/internal/evidence"
+	"github.com/InspectedByAI/inspectedbyai/internal/mcp"
 	"github.com/InspectedByAI/inspectedbyai/internal/tools"
 )
 
@@ -157,74 +158,17 @@ func (s *Session) startClaudeCode(ctx context.Context) error {
 		allowed = append(allowed, "mcp__shop__"+t.Name)
 	}
 	path := "/" + rand.Text()
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != path {
-			http.NotFound(w, r)
-			return
+	handler := mcp.Handler(path, definitions, func(ctx context.Context, name string, input json.RawMessage) (string, bool, error) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		// Redact before executing: tools may persist strings in the database.
+		arguments := redactClaudeArguments(input, redact)
+		output, isError, runErr := s.runTool(ctx, name, arguments)
+		if runErr != nil {
+			p.toolErr = errors.New("claude-code tool execution failed")
 		}
-		if r.Method != "POST" {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		var req struct {
-			ID     json.RawMessage `json:"id"`
-			Method string          `json:"method"`
-			Params json.RawMessage `json:"params"`
-		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req) != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if strings.HasPrefix(req.Method, "notifications/") {
-			w.WriteHeader(http.StatusAccepted)
-			return
-		}
-		var result any
-		var rpcErr any
-		switch req.Method {
-		case "initialize":
-			var p struct {
-				ProtocolVersion string `json:"protocolVersion"`
-			}
-			_ = json.Unmarshal(req.Params, &p)
-			result = map[string]any{"protocolVersion": p.ProtocolVersion, "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": "shop", "version": "1"}}
-		case "ping":
-			result = map[string]any{}
-		case "tools/list":
-			result = map[string]any{"tools": definitions}
-		case "tools/call":
-			var params struct {
-				Name      string          `json:"name"`
-				Arguments json.RawMessage `json:"arguments"`
-			}
-			if json.Unmarshal(req.Params, &params) != nil {
-				rpcErr = map[string]any{"code": -32602, "message": "invalid params"}
-				break
-			}
-			if len(params.Arguments) == 0 {
-				params.Arguments = json.RawMessage(`{}`)
-			}
-			p.mu.Lock()
-			// Redact before executing: tools may persist strings in the database.
-			arguments := redactClaudeArguments(params.Arguments, redact)
-			output, isError, runErr := s.runTool(r.Context(), params.Name, arguments)
-			if runErr != nil {
-				p.toolErr = errors.New("claude-code tool execution failed")
-			}
-			p.calls = append(p.calls, evidence.ToolCall{Turn: p.turn, Name: redact(params.Name), Input: arguments, Result: redact(output), IsError: isError || runErr != nil})
-			p.mu.Unlock()
-			result = map[string]any{"content": []map[string]string{{"type": "text", "text": output}}, "isError": isError || runErr != nil}
-		default:
-			rpcErr = map[string]any{"code": -32601, "message": "method not found"}
-		}
-		response := map[string]any{"jsonrpc": "2.0", "id": req.ID}
-		if rpcErr != nil {
-			response["error"] = rpcErr
-		} else {
-			response["result"] = result
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(response)
+		p.calls = append(p.calls, evidence.ToolCall{Turn: p.turn, Name: redact(name), Input: arguments, Result: redact(output), IsError: isError || runErr != nil})
+		return output, isError, runErr
 	})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
