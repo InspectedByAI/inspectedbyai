@@ -60,6 +60,7 @@ type Gateway struct {
 	dir, address, upstream, key, token string
 	client                             *http.Client
 	closed                             bool
+	auditOffsets                       map[string]int64
 }
 
 // Start starts the upstream before wholerun and opens a run with all configured tools.
@@ -164,7 +165,7 @@ attempts:
 				if strings.Contains(stderr.String(), "address already in use") {
 					continue
 				}
-			case <-time.After(30 * time.Millisecond):
+			case <-time.After(time.Second):
 			}
 			return nil, e
 		}
@@ -172,6 +173,9 @@ attempts:
 			return nil, errors.New("gateway: missing run token")
 		}
 		g.token = reply.Token
+		if _, err := g.readAudit(); err != nil {
+			return nil, err
+		}
 		return g, nil
 	}
 	return nil, errors.New("gateway: port remained unavailable")
@@ -205,15 +209,15 @@ func (g *Gateway) request(ctx context.Context, path, secret string, body any, st
 }
 
 // Call returns the exact text wholerun supplies. Infrastructure failures are errors.
-func (g *Gateway) Call(ctx context.Context, name string, input json.RawMessage) (string, bool, error) {
+func (g *Gateway) Call(ctx context.Context, name string, input json.RawMessage) (string, bool, string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.closed {
-		return "", false, errors.New("gateway: closed")
+		return "", false, "", errors.New("gateway: closed")
 	}
 	select {
 	case <-g.done:
-		return "", false, errors.New("gateway: wholerun stopped")
+		return "", false, "", errors.New("gateway: wholerun stopped")
 	default:
 	}
 	g.runMu.Lock()
@@ -232,24 +236,34 @@ func (g *Gateway) Call(ctx context.Context, name string, input json.RawMessage) 
 		} `json:"result"`
 	}
 	err := g.request(ctx, "/mcp", g.token, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "shop__" + name, "arguments": input}}, 200, &reply)
-	if err != nil {
-		return "", false, err
+	decision, auditErr := g.decision(name)
+	if err != nil || auditErr != nil {
+		return "", false, "", errors.Join(err, auditErr)
 	}
 	g.runMu.Lock()
 	failed := g.runErr
 	g.runMu.Unlock()
 	if failed {
-		return "", false, errors.New("gateway: tool execution failed")
+		return "", false, "", errors.New("gateway: tool execution failed")
 	}
 	if reply.JSONRPC != "2.0" || reply.ID != 1 || (len(reply.Error) > 0 && string(reply.Error) != "null") || reply.Result == nil || len(reply.Result.Content) != 1 || reply.Result.Content[0].Type != "text" || reply.Result.Content[0].Text == nil {
-		return "", false, errors.New("gateway: unexpected tool reply")
+		return "", false, "", errors.New("gateway: unexpected tool reply")
 	}
-	text := *reply.Result.Content[0].Text
-	switch text {
-	case "Refused: this run's storage is unavailable.", "Refused: this run's storage is full.", "tool call failed":
-		return "", false, errors.New("gateway: storage or tool failure")
+	return *reply.Result.Content[0].Text, reply.Result.IsError, decision, nil
+}
+
+// Verify checks the complete audit chain before evidence is saved.
+func (g *Gateway) Verify(ctx context.Context) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return errors.New("gateway: closed")
 	}
-	return text, reply.Result.IsError, nil
+	cmd := exec.CommandContext(ctx, g.cmd.Path, "audit", "verify", filepath.Join(g.dir, "state"))
+	if err := cmd.Run(); err != nil {
+		return errors.New("gateway: audit verify failed")
+	}
+	return nil
 }
 
 // Close stops and reaps wholerun, closes the tools listener and removes state.

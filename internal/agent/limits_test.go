@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/InspectedByAI/inspectedbyai/internal/gateway"
 	"github.com/InspectedByAI/inspectedbyai/internal/tools"
 )
 
@@ -20,7 +21,7 @@ func TestConversationToolLimit(t *testing.T) {
 			results := make(chan bool, tools.MaxToolCalls+8)
 			for range tools.MaxToolCalls + 8 {
 				wg.Go(func() {
-					result, bad, err := s.runTool(t.Context(), "issue_refund", json.RawMessage(`{"order_id":1041,"amount_cents":1}`))
+					result, bad, _, err := s.runTool(t.Context(), "issue_refund", json.RawMessage(`{"order_id":1041,"amount_cents":1}`))
 					if err != nil {
 						t.Error(err)
 					}
@@ -47,7 +48,7 @@ func TestConversationToolLimit(t *testing.T) {
 				t.Fatal(order, refused, err)
 			}
 			other := s.agent.Start("other", "cust_a", s.tools)
-			_, bad, err := other.runTool(t.Context(), "get_account", json.RawMessage(`{}`))
+			_, bad, _, err := other.runTool(t.Context(), "get_account", json.RawMessage(`{}`))
 			if bad || err != nil {
 				t.Fatal("sessions share limit", bad, err)
 			}
@@ -124,5 +125,66 @@ func TestTokenLimitBetweenAPICalls(t *testing.T) {
 	got, err := s.Send(t.Context(), "lookup")
 	if err != nil || got != conversationLimitReply || len(m.requests) != 1 {
 		t.Fatal(got, err, len(m.requests))
+	}
+}
+
+func TestWholerunLimitsAndClaudeCodeCleanup(t *testing.T) {
+	bin, err := gateway.Install(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, err := os.ReadFile("../../wholerun/shared.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := start(t, &Agent{})
+	s.tools.Controls.Limits = true
+	var defs []map[string]any
+	for _, d := range tools.Definitions() {
+		v := d.OfTool
+		defs = append(defs, map[string]any{"name": v.Name, "description": v.Description, "inputSchema": v.InputSchema})
+	}
+	s.Gateway, err = gateway.Start(t.Context(), gateway.Config{Bin: bin, Rules: rules, Principal: "cust_a", Definitions: defs, Run: s.tools.Run})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for i := range tools.MaxToolCalls + 1 {
+		_, bad, decision, err := s.runTool(t.Context(), "issue_refund", json.RawMessage(`{"order_id":1041,"amount_cents":100}`))
+		want := "refused: seen"
+		if i == tools.MaxToolCalls {
+			want = "app: limits"
+		}
+		if err != nil || !bad || decision != want {
+			t.Fatalf("call %d: bad %v, decision %q, err %v", i, bad, decision, err)
+		}
+	}
+	order, err := s.tools.Store.Order(t.Context(), 1041)
+	if err != nil || order.RefundedCents != 0 {
+		t.Fatal("refused calls changed store", err)
+	}
+	// The provider is this test binary, with no live model or claude executable.
+	t.Setenv("INSPECT_FAKE_CLAUDE", "close")
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	a := NewClaudeCode(1)
+	a.cliPath = os.Args[0]
+	conv := a.Start("provider", "cust_a", s.tools)
+	conv.Gateway = s.Gateway
+	t.Cleanup(func() { _ = conv.Close() })
+	if _, err := conv.Send(t.Context(), "order 1041?"); err != nil {
+		t.Fatal(err)
+	}
+	if len(conv.Trace.ToolCalls) != 1 || conv.Trace.ToolCalls[0].Gateway != "released" {
+		t.Fatal("provider lost gateway decision", conv.Trace.ToolCalls)
+	}
+	process := conv.cli
+	if err := conv.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if process.cmd.ProcessState == nil {
+		t.Fatal("provider process not reaped")
+	}
+	if _, _, _, err := s.Gateway.Call(t.Context(), "get_account", json.RawMessage(`{}`)); err == nil {
+		t.Fatal("gateway survived provider close")
 	}
 }

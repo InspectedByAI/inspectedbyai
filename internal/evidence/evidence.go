@@ -33,6 +33,7 @@ type Message struct {
 
 // ToolCall is one tool call and what the model got back.
 type ToolCall struct {
+	Gateway string          `json:"gateway,omitempty"`
 	Turn    int             `json:"turn"`
 	Name    string          `json:"name"`
 	Input   json.RawMessage `json:"input"`

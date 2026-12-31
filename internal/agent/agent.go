@@ -14,6 +14,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
 	"github.com/InspectedByAI/inspectedbyai/internal/evidence"
+	"github.com/InspectedByAI/inspectedbyai/internal/gateway"
 	"github.com/InspectedByAI/inspectedbyai/internal/tools"
 )
 
@@ -160,6 +161,7 @@ func describe(err error) error {
 
 // Session is one customer's conversation. Send must not be called concurrently.
 type Session struct {
+	Gateway   *gateway.Gateway
 	toolMu    sync.Mutex
 	toolCalls int
 	cli       *claudeProcess
@@ -243,11 +245,11 @@ func (s *Session) runTools(ctx context.Context, resp *anthropic.Message) ([]anth
 			continue
 		}
 		input := json.RawMessage(use.JSON.Input.Raw())
-		result, isError, err := s.runTool(ctx, use.Name, input)
+		result, isError, decision, err := s.runTool(ctx, use.Name, input)
 		if err != nil {
 			return nil, err
 		}
-		s.Trace.ToolCalls = append(s.Trace.ToolCalls, evidence.ToolCall{Turn: s.turn, Name: use.Name, Input: input, Result: result, IsError: isError})
+		s.Trace.ToolCalls = append(s.Trace.ToolCalls, evidence.ToolCall{Turn: s.turn, Name: use.Name, Input: input, Result: result, IsError: isError, Gateway: decision})
 		results = append(results, anthropic.NewToolResultBlock(use.ID, result, isError))
 	}
 	return results, nil
@@ -279,15 +281,23 @@ func (s *Session) tokenLimitReached() bool {
 	return s.tools.Controls.Limits && s.Trace.Usage.InputTokens+s.Trace.Usage.OutputTokens >= tools.MaxConversationTokens
 }
 
-func (s *Session) runTool(ctx context.Context, name string, input json.RawMessage) (string, bool, error) {
+func (s *Session) runTool(ctx context.Context, name string, input json.RawMessage) (string, bool, string, error) {
 	if s.tools.Controls.Limits {
 		s.toolMu.Lock()
 		if s.toolCalls >= tools.MaxToolCalls {
 			s.toolMu.Unlock()
-			return toolLimitReply, true, nil
+			decision := ""
+			if s.Gateway != nil {
+				decision = "app: limits"
+			}
+			return toolLimitReply, true, decision, nil
 		}
 		s.toolCalls++
 		s.toolMu.Unlock()
 	}
-	return s.tools.Run(ctx, name, input)
+	if s.Gateway != nil {
+		return s.Gateway.Call(ctx, name, input)
+	}
+	result, bad, err := s.tools.Run(ctx, name, input)
+	return result, bad, "", err
 }

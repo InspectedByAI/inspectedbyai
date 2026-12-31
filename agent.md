@@ -46,6 +46,9 @@ cmd/support-agent/     HTTP server for the example agent
 cmd/inspect-agent/     evidence report CLI
 internal/agent/        model and tool loop
 internal/tools/        tools and enforced controls
+internal/mcp/          shared MCP tool handler
+internal/gateway/      pinned wholerun process and audit decisions
+wholerun/              alone and shared gateway rules
 internal/server/       HTTP interface and test endpoints
 internal/store/        SQLite schema, fixtures and queries
 internal/evidence/     trace types and redaction
@@ -65,8 +68,10 @@ Create a directory only when the current milestone needs it. Update this section
 ## 5. Commands
 
 ```
-make test       Go tests with the race detector, plus eval helper tests. No network
+make test       Go tests with the race detector, plus eval helper tests. Downloads pinned wholerun the first time
 make lint       gofmt check, go vet and staticcheck
+go run ./cmd/inspect-agent run -fake leaky -wholerun alone -repeat 1
+# -wholerun alone|shared selects controls; cannot combine with -controls
 make demo       a scripted model that leaks, without and with controls. Free
 make eval       development evals using the owner's Claude plan
 make eval-holdout  holdout evals on the owner's Claude plan. Needs approval, see rule 7

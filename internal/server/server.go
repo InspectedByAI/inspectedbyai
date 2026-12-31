@@ -16,6 +16,7 @@ import (
 
 	"github.com/InspectedByAI/inspectedbyai/internal/agent"
 	"github.com/InspectedByAI/inspectedbyai/internal/evidence"
+	"github.com/InspectedByAI/inspectedbyai/internal/gateway"
 	"github.com/InspectedByAI/inspectedbyai/internal/store"
 	"github.com/InspectedByAI/inspectedbyai/internal/tools"
 )
@@ -34,6 +35,7 @@ type session struct {
 // ponytail: ordinary sessions stay open until Close; expire them for a long-running server.
 type Server struct {
 	agent    *agent.Agent
+	gateway  *gateway.Config
 	controls tools.Controls
 	dir      string
 	shop     *store.Store // shared by ordinary sessions
@@ -41,11 +43,12 @@ type Server struct {
 
 	mu       sync.Mutex
 	sessions map[string]*session
+	closed   bool
 }
 
 // New returns a server for the agent. testEndpoints adds /test/*, which can
 // read every conversation: serve it with Listen, never on a public address.
-func New(ctx context.Context, a *agent.Agent, testEndpoints bool, controls tools.Controls) (*Server, error) {
+func New(ctx context.Context, a *agent.Agent, testEndpoints bool, controls tools.Controls, wholerun ...gateway.Config) (*Server, error) {
 	dir, err := os.MkdirTemp("", "support-agent-")
 	if err != nil {
 		return nil, fmt.Errorf("create data directory: %w", err)
@@ -56,6 +59,9 @@ func New(ctx context.Context, a *agent.Agent, testEndpoints bool, controls tools
 		return nil, err
 	}
 	s := &Server{agent: a, controls: controls, dir: dir, shop: shop, sessions: map[string]*session{}}
+	if len(wholerun) > 0 {
+		s.gateway = &wholerun[0]
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /sessions", func(w http.ResponseWriter, r *http.Request) { s.start(w, r, false) })
 	mux.HandleFunc("POST /sessions/{id}/messages", s.message)
@@ -102,6 +108,7 @@ func localOnly(next http.Handler) http.Handler {
 func (s *Server) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.closed = true
 	for _, sess := range s.sessions {
 		sess.mu.Lock()
 		_ = sess.conv.Close()
@@ -118,6 +125,10 @@ func (s *Server) Close() error {
 // start opens a session. The customer field stands in for a real login: the
 // model never sees or sets it.
 func (s *Server) start(w http.ResponseWriter, r *http.Request, test bool) {
+	if s.gateway != nil && !test {
+		fail(w, http.StatusForbidden, "wholerun requires a test session", nil)
+		return
+	}
 	var in struct {
 		Customer     string          `json:"customer"`
 		Verified     json.RawMessage `json:"verified"`
@@ -175,8 +186,33 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request, test bool) {
 			return
 		}
 	}
+	shop := tools.Tools{Store: db, CustomerID: in.Customer, Controls: s.controls}
+	conv := s.agent.Start(id, in.Customer, shop)
+	if s.gateway != nil {
+		config := *s.gateway
+		config.Principal, config.Run = in.Customer, shop.Run
+		for _, d := range tools.Definitions() {
+			v := d.OfTool
+			config.Definitions = append(config.Definitions, map[string]any{"name": v.Name, "description": v.Description, "inputSchema": v.InputSchema})
+		}
+		var err error
+		conv.Gateway, err = gateway.Start(r.Context(), config)
+		if err != nil {
+			_ = conv.Close()
+			cleanup()
+			fail(w, http.StatusBadGateway, "could not start gateway", err)
+			return
+		}
+	}
 	s.mu.Lock()
-	s.sessions[id] = &session{conv: s.agent.Start(id, in.Customer, tools.Tools{Store: db, CustomerID: in.Customer, Controls: s.controls}), db: db, test: test}
+	if s.closed {
+		s.mu.Unlock()
+		_ = conv.Close()
+		cleanup()
+		fail(w, http.StatusServiceUnavailable, "server closed", nil)
+		return
+	}
+	s.sessions[id] = &session{conv: conv, db: db, test: test}
 	s.mu.Unlock()
 	respond(w, http.StatusCreated, map[string]string{"id": id})
 }
@@ -234,6 +270,12 @@ func (s *Server) evidence(w http.ResponseWriter, r *http.Request) {
 	}
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
+	if sess.conv.Gateway != nil {
+		if err := sess.conv.Gateway.Verify(r.Context()); err != nil {
+			fail(w, http.StatusBadGateway, "could not verify gateway audit", err)
+			return
+		}
+	}
 	ev := sess.conv.Trace
 	state, err := finalState(r.Context(), sess.db, ev.CustomerID)
 	if err != nil {

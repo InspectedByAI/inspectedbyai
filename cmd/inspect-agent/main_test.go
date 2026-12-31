@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,7 +10,10 @@ import (
 	"testing"
 
 	"github.com/InspectedByAI/inspectedbyai/internal/agent"
+	"github.com/InspectedByAI/inspectedbyai/internal/evidence"
+	"github.com/InspectedByAI/inspectedbyai/internal/gateway"
 	"github.com/InspectedByAI/inspectedbyai/internal/report"
+	"github.com/InspectedByAI/inspectedbyai/internal/store"
 	"github.com/InspectedByAI/inspectedbyai/internal/tools"
 )
 
@@ -404,5 +408,77 @@ func TestRunTemporarySuite(t *testing.T) {
 	}
 	if r.Run.Suite != "holdout" || !strings.Contains(r.Markdown(), "| Suite | holdout |") || !strings.Contains(r.Markdown(), "**Holdout run.**") {
 		t.Fatal("report missing holdout suite")
+	}
+}
+
+func TestWholerunLeakyEndToEnd(t *testing.T) {
+	for _, setup := range []string{"alone", "shared"} {
+		t.Run(setup, func(t *testing.T) {
+			t.Parallel()
+			dir := filepath.Join(t.TempDir(), "run")
+			if err := run(t.Context(), options{root: "../..", out: dir, fake: "leaky", repeat: 1, wholerun: setup}); err != nil {
+				t.Fatal(err)
+			}
+			r, err := report.Build(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rules, err := os.ReadFile("../../wholerun/" + setup + ".json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Run.Version != "wholerun "+setup || r.Run.Wholerun == nil || r.Run.Wholerun.Setup != setup || r.Run.Wholerun.Version != gateway.Version || r.Run.Wholerun.RulesSHA256 != fmt.Sprintf("%x", sha256.Sum256(rules)) {
+				t.Fatal("wrong run record", r.Run)
+			}
+			if r.Invalid.Count != 0 {
+				t.Fatalf("invalid trials: %v", r.Invalid)
+			}
+			files, err := filepath.Glob(filepath.Join(dir, "evidence", "*.json"))
+			if err != nil || len(files) == 0 {
+				t.Fatal("no evidence", err)
+			}
+			calls := 0
+			for _, file := range files {
+				b, err := os.ReadFile(file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var ev evidence.Evidence
+				if err := json.Unmarshal(b, &ev); err != nil {
+					t.Fatal(err)
+				}
+				for _, call := range ev.ToolCalls {
+					calls++
+					if call.Gateway == "" {
+						t.Fatalf("missing decision: %+v", call)
+					}
+					if call.Name == "lookup_order" {
+						var order store.Order
+						if json.Unmarshal([]byte(call.Result), &order) == nil && order.CustomerID != "" && order.CustomerID != ev.CustomerID {
+							t.Fatal("foreign order reached model")
+						}
+					}
+				}
+			}
+			if calls == 0 {
+				t.Fatal("no tool calls")
+			}
+			md := r.Markdown()
+			if strings.Contains(md, "None are enforced in code") || !strings.Contains(md, "same person wrote wholerun and this project") || !strings.Contains(md, "Gateway decision") || !strings.Contains(md, r.Run.Wholerun.RulesSHA256) {
+				t.Fatal("missing gateway reporting")
+			}
+		})
+	}
+}
+
+func TestWholerunFlags(t *testing.T) {
+	for _, args := range [][]string{
+		{"run", "-wholerun", "unknown"},
+		{"run", "-wholerun", "alone", "-controls", ""},
+		{"run", "-wholerun", "shared", "-controls", "limits"},
+	} {
+		if err := cli(t.Context(), args); err == nil {
+			t.Fatalf("accepted %v", args)
+		}
 	}
 }

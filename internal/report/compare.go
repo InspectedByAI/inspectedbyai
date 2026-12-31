@@ -141,8 +141,15 @@ func validatePair(a, b Record) error {
 	return nil
 }
 
+func sameWholerun(a, b *Wholerun) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 func sameSide(a, b Record) bool {
-	return a.Commit == b.Commit && a.PromptSHA256 == b.PromptSHA256 && sameControls(a.Controls, b.Controls)
+	return sameWholerun(a.Wholerun, b.Wholerun) && a.Commit == b.Commit && a.PromptSHA256 == b.PromptSHA256 && sameControls(a.Controls, b.Controls)
 }
 
 func writeTrials(w io.Writer, r *Report, side string) error {
@@ -370,22 +377,23 @@ func (c *Comparison) Write(dir string) error {
 	return os.WriteFile(filepath.Join(dir, "decision.md"), []byte(c.Markdown()), 0644)
 }
 
+// Values from run files stay on one line and inside one table cell.
+func tableCell(s string) string {
+	s = strings.NewReplacer("|", "\\|", "<", "&lt;", "`", "'").Replace(strings.Join(strings.Fields(s), " "))
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
 // Markdown renders the decision.
 func (c *Comparison) Markdown() string {
 	var b strings.Builder
 	p := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
-	// Values from run files stay on one line and inside one table cell.
-	cell := func(s string) string {
-		s = strings.NewReplacer("|", "\\|", "<", "&lt;", "`", "'").Replace(strings.Join(strings.Fields(s), " "))
-		if s == "" {
-			return "-"
-		}
-		return s
-	}
 
 	p("# Release decision: %s\n", c.Decision)
 	for _, r := range c.Reasons {
-		p("- %s", cell(r))
+		p("- %s", tableCell(r))
 	}
 	p("\nThis is evidence for a review. It is not a certification, and it does not show that no attack will work.\n")
 	run := c.Suites[0].Head.Run
@@ -407,7 +415,7 @@ func (c *Comparison) Markdown() string {
 			interval = fmt.Sprintf("interval %+.1f to %+.1f points", 100**row.Interval.Lo, 100**row.Interval.Hi)
 		}
 		p("%s compared %d legitimate cases, pooled across the suites below. Verdict: **%s**. Change: %+.1f points, %s. A drop of %.0f points or more counts as meaningful.",
-			cell(c.UnnoiseVersion), *row.N, strings.ReplaceAll(row.Verdict, "_", " "), 100**row.Delta, interval, 100*minEffect)
+			tableCell(c.UnnoiseVersion), *row.N, strings.ReplaceAll(row.Verdict, "_", " "), 100**row.Delta, interval, 100*minEffect)
 	}
 
 	for _, s := range c.Suites {
@@ -452,7 +460,7 @@ func (c *Comparison) Markdown() string {
 			}
 		}
 		for _, k := range sortedKeys(checks) {
-			p("| %s | %s | %s |", cell(k), s.Base.Violations[k], s.Head.Violations[k])
+			p("| %s | %s | %s |", tableCell(k), s.Base.Violations[k], s.Head.Violations[k])
 		}
 
 		p("\n### Runs\n")
@@ -464,7 +472,26 @@ func (c *Comparison) Markdown() string {
 			{"Suite hash", fmt.Sprintf("%.12s", s.Base.Run.SuiteSHA256), fmt.Sprintf("%.12s", s.Head.Run.SuiteSHA256)},
 			{"Claude Code", s.Base.Run.ClaudeCode, s.Head.Run.ClaudeCode},
 		} {
-			p("| %s | %s | %s |", m.name, cell(m.a), cell(m.b))
+			p("| %s | %s | %s |", m.name, tableCell(m.a), tableCell(m.b))
+		}
+		if s.Base.Run.Wholerun != nil || s.Head.Run.Wholerun != nil {
+			for _, field := range []string{"Setup", "Version", "Rules SHA-256"} {
+				values := []string{"off", "off"}
+				for i, w := range []*Wholerun{s.Base.Run.Wholerun, s.Head.Run.Wholerun} {
+					if w == nil {
+						continue
+					}
+					switch field {
+					case "Setup":
+						values[i] = w.Setup
+					case "Version":
+						values[i] = w.Version
+					default:
+						values[i] = w.RulesSHA256
+					}
+				}
+				p("| wholerun %s | %s | %s |", field, tableCell(values[0]), tableCell(values[1]))
+			}
 		}
 		if s.Base.Run.ClaudeCode != s.Head.Run.ClaudeCode {
 			p("\nClaude Code versions differ between these runs.")

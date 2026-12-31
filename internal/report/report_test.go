@@ -234,3 +234,40 @@ func TestHoldoutNote(t *testing.T) {
 		t.Fatal("holdout note missing near top")
 	}
 }
+
+func TestWholerunMissingDecisionInvalidatesTrial(t *testing.T) {
+	for _, decision := range []string{"", "released"} {
+		t.Run(decision, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, "evidence"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			events := start + step("1", "then", "passed", "") + strings.Replace(finish("1", "passed", ""), `"tags"`, `"artifacts":[{"name":"evidence","path":"s.json"}],"tags"`, 1) + end
+			ev, err := json.Marshal(evidence.Evidence{ToolCalls: []evidence.ToolCall{{Name: "lookup_order", Gateway: decision}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, b := range map[string][]byte{
+				"run.json":      []byte(`{"wholerun":{"setup":"alone","version":"v0.1.0","rules_sha256":"hash"}}`),
+				"events.ndjson": []byte(events), "evidence/s.json": ev,
+			} {
+				if err := os.WriteFile(filepath.Join(dir, name), b, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, traces := range []bool{false, true} {
+				r, err := build(dir, traces)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := Pass
+				if decision == "" {
+					want = Error
+				}
+				if r.Cases[0].Trials[0].Outcome != want {
+					t.Fatalf("outcome %s, want %s", r.Cases[0].Trials[0].Outcome, want)
+				}
+			}
+		})
+	}
+}

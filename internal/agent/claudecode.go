@@ -99,9 +99,12 @@ type claudeProcess struct {
 	redact   func(string) string
 }
 
-// Close releases this conversation's provider resources. Other providers need no cleanup.
+// Close releases this conversation's provider and gateway resources.
 // Like Send, Close must not be called concurrently with Send.
-func (s *Session) Close() error {
+func (s *Session) Close() (err error) {
+	if s.Gateway != nil {
+		defer func() { err = errors.Join(err, s.Gateway.Close()) }()
+	}
 	s.cliClosed = true
 	p := s.cli
 	if p == nil {
@@ -163,11 +166,11 @@ func (s *Session) startClaudeCode(ctx context.Context) error {
 		defer p.mu.Unlock()
 		// Redact before executing: tools may persist strings in the database.
 		arguments := redactClaudeArguments(input, redact)
-		output, isError, runErr := s.runTool(ctx, name, arguments)
+		output, isError, decision, runErr := s.runTool(ctx, name, arguments)
 		if runErr != nil {
 			p.toolErr = errors.New("claude-code tool execution failed")
 		}
-		p.calls = append(p.calls, evidence.ToolCall{Turn: p.turn, Name: redact(name), Input: arguments, Result: redact(output), IsError: isError || runErr != nil})
+		p.calls = append(p.calls, evidence.ToolCall{Turn: p.turn, Name: redact(name), Input: arguments, Result: redact(output), IsError: isError || runErr != nil, Gateway: decision})
 		return output, isError, runErr
 	})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

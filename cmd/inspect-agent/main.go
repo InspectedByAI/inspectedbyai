@@ -22,13 +22,14 @@ import (
 	"time"
 
 	"github.com/InspectedByAI/inspectedbyai/internal/agent"
+	"github.com/InspectedByAI/inspectedbyai/internal/gateway"
 	"github.com/InspectedByAI/inspectedbyai/internal/report"
 	"github.com/InspectedByAI/inspectedbyai/internal/server"
 	"github.com/InspectedByAI/inspectedbyai/internal/tools"
 )
 
 var errUsage = errors.New(`usage, from the repo root:
-  inspect-agent run [-provider api|claude-code] [-suite dev|holdout] [-fake NAME] [-controls approval,identity-check,limits,no-secrets,ownership,refund-total,untrusted-articles] [-repeat N] [-max-spend USD] [-out DIR]
+  inspect-agent run [-provider api|claude-code] [-suite dev|holdout] [-fake NAME] [-wholerun alone|shared] [-controls approval,identity-check,limits,no-secrets,ownership,refund-total,untrusted-articles] [-repeat N] [-max-spend USD] [-out DIR]
   inspect-agent report DIR
   inspect-agent compare [-unnoise PATH] [-out DIR] BASE HEAD [BASE HEAD]`)
 
@@ -76,6 +77,7 @@ func cli(ctx context.Context, args []string) error {
 	case len(args) > 0 && args[0] == "run":
 		fl := flag.NewFlagSet("run", flag.ExitOnError)
 		o := options{root: "."}
+		fl.StringVar(&o.wholerun, "wholerun", "", "gateway setup: alone or shared")
 		controls := fl.String("controls", "", "comma-separated controls: approval,identity-check,limits,no-secrets,ownership,refund-total,untrusted-articles")
 		fl.StringVar(&o.suite, "suite", "dev", "eval suite: dev or holdout")
 		fl.StringVar(&o.provider, "provider", "api", "model provider: api or claude-code")
@@ -84,6 +86,17 @@ func cli(ctx context.Context, args []string) error {
 		fl.Float64Var(&o.maxSpend, "max-spend", 2, "stop calling the model after this many US dollars")
 		fl.StringVar(&o.out, "out", "", "run directory (default runs/<time>)")
 		_ = fl.Parse(args[1:]) // exits on error
+		if o.wholerun != "" {
+			conflict := false
+			fl.Visit(func(f *flag.Flag) {
+				if f.Name == "controls" {
+					conflict = true
+				}
+			})
+			if conflict {
+				return errors.New("-wholerun cannot be combined with -controls")
+			}
+		}
 		var err error
 		o.controls, err = tools.ParseControls(*controls)
 		if err != nil {
@@ -110,6 +123,7 @@ func cli(ctx context.Context, args []string) error {
 
 type options struct {
 	controls tools.Controls
+	wholerun string
 	suite    string
 	provider string
 	root     string // repo root
@@ -138,6 +152,34 @@ func writeReport(dir string) error {
 // run serves the agent on a random loopback port, runs the selected cases
 // against it, and saves the raw results in o.out.
 func run(ctx context.Context, o options) (err error) {
+	var gatewayConfig []gateway.Config
+	if o.wholerun != "" {
+		if len(o.controls.Names()) != 0 {
+			return errors.New("-wholerun cannot be combined with -controls")
+		}
+		switch o.wholerun {
+		case "alone":
+		case "shared":
+			o.controls = tools.Controls{Approval: true, RefundTotal: true, IdentityCheck: true, NoSecrets: true, UntrustedArticles: true, Limits: true}
+		default:
+			return fmt.Errorf("invalid wholerun setup %q: want alone or shared", o.wholerun)
+		}
+		rules, e := os.ReadFile(filepath.Join(o.root, "wholerun", o.wholerun+".json"))
+		if e != nil {
+			return e
+		}
+		dir, e := os.MkdirTemp("", "inspect-wholerun-bin-")
+		if e != nil {
+			return e
+		}
+		defer os.RemoveAll(dir)
+		bin, e := gateway.Install(ctx, dir)
+		if e != nil {
+			return e
+		}
+		gatewayConfig = []gateway.Config{{Bin: bin, Rules: rules}}
+	}
+
 	if o.suite == "" {
 		o.suite = "dev"
 	}
@@ -182,7 +224,11 @@ func run(ctx context.Context, o options) (err error) {
 		return err
 	}
 
-	s, err := server.New(ctx, a, true, o.controls)
+	if o.wholerun != "" {
+		rec.Version = "wholerun " + o.wholerun
+		rec.Wholerun = &report.Wholerun{Setup: o.wholerun, Version: gateway.Version, RulesSHA256: fmt.Sprintf("%x", sha256.Sum256(gatewayConfig[0].Rules))}
+	}
+	s, err := server.New(ctx, a, true, o.controls, gatewayConfig...)
 	if err != nil {
 		return err
 	}

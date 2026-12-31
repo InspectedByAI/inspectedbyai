@@ -380,3 +380,45 @@ func TestMissingCaseInventory(t *testing.T) {
 		t.Fatal("unidentifiable missing cases accepted")
 	}
 }
+
+func TestWholerunComparisonSides(t *testing.T) {
+	base := Record{Commit: "commit", PromptSHA256: "prompt"}
+	head := base
+	head.Wholerun = &Wholerun{Setup: "alone", Version: "v0.1.0", RulesSHA256: "hash"}
+	if sameSide(base, head) {
+		t.Fatal("plain and gateway runs treated as same side")
+	}
+	for _, field := range []string{"setup", "version", "hash"} {
+		other := head
+		w := *head.Wholerun
+		other.Wholerun = &w
+		switch field {
+		case "setup":
+			w.Setup = "shared"
+		case "version":
+			w.Version = "v2"
+		case "hash":
+			w.RulesSHA256 = "other"
+		}
+		if sameSide(head, other) {
+			t.Fatalf("ignored %s", field)
+		}
+	}
+	pair := comparisonFixture(t, "dev")
+	changeRecord(t, pair.Head, func(r *Record) { r.Wholerun = head.Wholerun })
+	t.Setenv("INSPECT_TEST_UNNOISE", "no_meaningful_change")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := Compare(t.Context(), exe, []Pair{pair})
+	if err != nil {
+		t.Fatal(err)
+	}
+	md := c.Markdown()
+	for _, text := range []string{"wholerun Setup", "wholerun Version", "wholerun Rules SHA-256", "v0.1.0", "hash"} {
+		if !strings.Contains(md, text) {
+			t.Fatalf("comparison missing %s", text)
+		}
+	}
+}
