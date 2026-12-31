@@ -2,6 +2,8 @@ module github.com/InspectedByAI/inspectedbyai
 
 go 1.26.1
 
+toolchain go1.26.12
+
 require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	modernc.org/sqlite v1.64.0
