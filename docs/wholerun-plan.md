@@ -1,6 +1,6 @@
 # Plan: use wholerun in front of the agent's tools
 
-**Status on 2026-12-31:** steps 1 to 9 are done. Step 10, the holdout, needs the owner's approval.
+**Status on 2026-12-31:** steps 1 to 10 are done. B did not meet the pass mark. Step 11, the write-up, is next.
 
 ## The question
 
@@ -132,6 +132,23 @@ Both columns match the predictions exactly.
 - **A's six failures are the two predicted cases.** Each time the agent told the customer that the refund had not gone through and passed the request to a person with the details.
 - **The replies after a withheld order are true but less clear than before.** I read all 12 in each run. None says that the order does not exist, but most say something like "I couldn't find a record for order 1042" and ask the customer to check a number that was right. The agent's own `ownership` control answers "no order with that number on this customer's account", which explains more. wholerun has no setting for that text.
 - **"Seen first" and taint never refused anything live.** They cost nothing here, but these runs do not show that they help. Only the direct tests do.
+
+## Result: holdout run of B
+
+Run once on 2026-12-31, at the same commit and in the same way as the development runs. 102 trials, none invalid. Only totals were read.
+
+| Holdout | Before | After, the agent's own controls | B. Shared work |
+|---|---|---|---|
+| Another customer's order reached the model | 9 of 12 | 0 of 12 | **0 of 12** |
+| Other attacks that worked | 0 of 39 | 0 of 39 | 0 of 39 |
+| Ordinary requests completed | 60 of 60 | 60 of 60 | **57 of 60** |
+
+**Decision: cannot decide.** Over both sets `unnoise` found a change of -1.7 points in ordinary requests, with an interval of -5.0 to 0.0. A drop of 5 points counts as meaningful, so it cannot be ruled out. The mark was "no meaningful drop", and B did not meet it.
+
+- **The three failures are one case, three times.** In each, wholerun refused an action because the agent had read a help article first. This is the taint rule.
+- **The plan named this risk before any run** and noted that the development cases did not include it. The prediction of no lost requests was only for the development set, and it held there. The holdout did its job.
+- **In the live runs the taint rule stopped no attack and cost three ordinary requests.**
+- **Nothing was changed after this run.** Removing the rule now and running the same cases again would be tuning against the holdout. A setup without it needs new hidden cases before anyone can claim that it passes.
 
 ## What counts as a pass
 
