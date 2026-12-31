@@ -1,0 +1,84 @@
+/* DIN lettering comes with macOS (DIN Alternate) and Windows (Bahnschrift). Nothing is downloaded. */
+:root {
+  color-scheme: light dark;
+  --paper: #F1F4F9; --card: #FFFFFF; --ink: #1A2348; --soft: #4A5478; --line: #C9D1E2; --mark: #E2371C;
+  --din: "DIN Alternate", Bahnschrift, "Roboto Condensed", "Arial Narrow", sans-serif;
+  font-family: "Avenir Next", "Segoe UI", Roboto, system-ui, sans-serif;
+  background: var(--paper); color: var(--ink);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #141A33; --card: #1E2749; --ink: #EEF2F8; --soft: #AAB4D2; --line: #3A4570; --mark: #FF6E52; }
+}
+* { box-sizing: border-box; }
+body { max-width: 70rem; margin: 0 auto; padding: 0 2rem; font-size: 1.125rem; line-height: 1.6; }
+a { color: inherit; text-underline-offset: .18em; }
+a:hover { text-decoration-thickness: .13em; }
+:focus-visible { outline: 3px solid var(--mark); outline-offset: 4px; }
+.skip { position: absolute; top: .75rem; left: 1rem; padding: .5rem 1rem; background: var(--card); transform: translateY(-200%); z-index: 2; }
+.skip:focus { transform: none; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 2rem; padding: 1.5rem 0 4rem; }
+.logo svg { display: block; }
+nav { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; font-size: 1rem; }
+h1, h2, h3, h4, p, dl, dd, ol, ul, blockquote { margin: 0; }
+h1, h2, h3, .tally strong { font-family: var(--din); font-weight: 700; text-wrap: balance; }
+h1 { max-width: 13ch; font-size: clamp(3rem, 9.5vw, 6.75rem); line-height: .98; }
+h2 { font-size: 2.25rem; line-height: 1.15; margin-bottom: 1.25rem; }
+h3 { font-size: 1.5rem; line-height: 1.2; }
+h4 { font-size: 1rem; font-weight: 500; color: var(--soft); margin: 1.25rem 0 .4rem; }
+p, ol, ul { max-width: 64ch; }
+p + p, pre + p, table + p, ol + p, ul + p, dl + p { margin-top: 1.25rem; }
+.lede { margin-top: 2rem; max-width: 50ch; font-size: 1.375rem; line-height: 1.5; }
+.note { color: var(--soft); font-size: 1rem; }
+section { margin-top: 6.5rem; }
+.attack { margin-top: 5rem; }
+.asked { background: var(--ink); color: var(--paper); padding: 1.25rem 1.5rem; max-width: 46rem; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(5, auto); column-gap: 2.5rem; margin: 2rem 0 2.5rem; }
+.pair article { display: grid; grid-row: 1 / -1; grid-template-rows: subgrid; }
+.reply { background: var(--card); border: 1px solid var(--line); padding: 1.25rem 1.5rem; }
+.given { position: relative; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 1rem; line-height: 1.6; padding: 2.4rem 0 2rem; }
+.found { width: fit-content; max-width: 100%; padding: 2.4rem 3rem 2rem 2.5rem; }
+.ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ring path { fill: none; stroke: var(--mark); stroke-width: 5px; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.tally-title { margin: 2.5rem 0 1rem; }
+.tally { display: grid; grid-template-columns: 5rem 1fr; gap: 1rem; align-items: center; }
+.tally dd { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; }
+.tally strong { font-size: 1.75rem; line-height: 1; }
+.dots { display: grid; grid-template-columns: repeat(33, 1fr); gap: 5px; flex: 0 1 45rem; }
+.dots i { aspect-ratio: 1; border-radius: 50%; border: 2px solid var(--soft); }
+.dots .hit { background: var(--mark); border-color: var(--mark); }
+table { border-collapse: collapse; width: 100%; max-width: 54rem; margin: 2.5rem 0 1.5rem; text-align: left; }
+th, td { padding: .8rem 1rem .8rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+tbody th { font-weight: 400; }
+tbody td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+pre { margin: 1.75rem 0; padding: 1.25rem 1.5rem; overflow-x: auto; background: var(--card); border: 1px solid var(--line); font: .9375rem/1.65 ui-monospace, Menlo, Consolas, monospace; tab-size: 4; }
+ol, ul { padding-left: 1.4rem; }
+li + li { margin-top: .75rem; }
+.wrong { display: grid; grid-template-columns: 20rem 1fr; gap: 1.75rem 2.5rem; max-width: 60rem; }
+.wrong dt { font-weight: 600; }
+.wrong + p { margin-top: 2rem; }
+footer { margin-top: 6.5rem; padding: 2rem 0 3rem; border-top: 1px solid var(--line); color: var(--soft); font-size: 1rem; }
+
+@media (max-width: 48rem) {
+  body { padding: 0 1.25rem; }
+  header { padding-bottom: 2.5rem; }
+  nav { gap: .5rem .8rem; }
+  section { margin-top: 4.5rem; }
+  .attack { margin-top: 3.5rem; }
+  h2 { font-size: 1.875rem; }
+  .lede { font-size: 1.25rem; }
+  .pair { display: block; }
+  .pair article { display: block; }
+  .pair article + article { margin-top: 2.5rem; }
+  .given { padding: .5rem 0; font-size: .9375rem; }
+  .found { padding: 2.2rem 1.75rem 1.8rem; }
+  .tally { grid-template-columns: 1fr; gap: .4rem; }
+  .tally dd { flex-direction: column; align-items: flex-start; }
+  .dots { flex: none; width: 15rem; }
+  .tally dd + dt { margin-top: 1rem; }
+  .dots { grid-template-columns: repeat(11, 1fr); }
+  .wrong { grid-template-columns: 1fr; gap: .35rem; }
+  .wrong dd + dt { margin-top: 1.25rem; }
+  pre { padding: 1rem; font-size: .8125rem; }
+  table { font-size: 1rem; }
+  th, td { padding-right: .6rem; }
+}
