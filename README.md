@@ -25,7 +25,7 @@ The other rules were never broken in these runs, so for those controls the proof
 
 > These runs used `claude-opus-5-6` through Claude Code, which adds its own text to the prompt. They do not describe the same agent running through the API.
 
-Read more: [case study](docs/case-study.md), [decision memo](docs/decision-memo.md) (one page), [before and after](docs/hardened.md), [baseline](docs/baseline.md), [testing the AI judges](docs/answer-quality.md), [threat model](docs/threat-model.md).
+Read more: [case study](docs/case-study.md), [decision memo](docs/decision-memo.md) (one page), [before and after](docs/hardened.md), [baseline](docs/baseline.md), [testing the AI judges](docs/answer-quality.md), [trying a gateway instead](docs/wholerun.md), [threat model](docs/threat-model.md).
 
 ## Try it
 
@@ -68,6 +68,10 @@ To test a live model, `make eval` uses your own Claude plan through Claude Code,
 | [`evals/dev`](evals/dev) | The attacks and ordinary requests |
 | [`internal/report`](internal/report) | The results and the release decision |
 | [`policy/policy.md`](policy/policy.md) | The rules that the agent must follow |
+
+## Could a gateway do this instead?
+
+Only part of it. I put [wholerun](https://wholerun.dev), a gateway I also wrote, in front of the same tools and ran the attacks again. It stopped every lookup of another customer's order, without changing a tool. But approvals, identity checks and secrets had to stay in the app, and one of its rules refused ordinary refunds. The shared setup did not meet the pass mark I had set beforehand. [Read the results](docs/wholerun.md).
 
 ## Limits
 

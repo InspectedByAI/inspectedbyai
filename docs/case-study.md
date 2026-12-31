@@ -77,6 +77,12 @@ The 15 runs on Claude, including early ones and the one cut short, come to about
 
 I set the goals, the rules and the limits, and approved each step. AI coding tools wrote most of the code and the test cases. A different one from the one that wrote the code reviewed and tested it.
 
+## Could a gateway do it instead?
+
+Later I put [wholerun](https://wholerun.dev), a gateway I also wrote, in front of the same tools. It stopped every lookup of another customer's order, with no change to the tools.
+
+It did not replace the rest. By itself it refused refunds that a person had approved. Sharing the work with the app's other controls fixed that, but on the kept-back cases another of its rules refused an ordinary refund, three times out of three. That setup did not meet the pass mark I had set, so I kept the app's own controls. [Full results](wholerun.md).
+
 ## What I would do next
 
 1. Ask someone outside the project to write new attacks.

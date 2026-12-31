@@ -1,6 +1,6 @@
 # Plan: use wholerun in front of the agent's tools
 
-**Status on 2026-12-31:** steps 1 to 10 are done. B did not meet the pass mark. Step 11, the write-up, is next.
+**Status on 2026-12-31:** steps 1 to 10 are done. B did not meet the pass mark. The results are in [wholerun.md](wholerun.md).
 
 ## The question
 
