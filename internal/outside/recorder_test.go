@@ -283,3 +283,38 @@ func TestAllDataMethods(t *testing.T) {
 		})
 	}
 }
+
+// Servers disagree on repeated and differently cased fields. If the recorder
+// read such a request its own way, it could miss a leak and call it clean.
+func TestAmbiguousRequest(t *testing.T) {
+	t.Parallel()
+	for name, body := range map[string]string{
+		"method case":    `{"id":1,"method":"tools/call","Method":"ping","params":{"name":"lookup_order"}}`,
+		"method twice":   `{"id":1,"method":"tools/call","method":"ping","params":{"name":"lookup_order"}}`,
+		"method escaped": `{"id":1,"method":"tools/call","\u006dethod":"ping"}`,
+		"method folded":  `{"id":1,"METHOD":"ping"}`,
+		"id twice":       `{"id":1,"id":null,"method":"tools/call"}`,
+		"params case":    `{"id":1,"method":"tools/call","params":{"name":"a"},"paramſ":{"name":"b"}}`,
+		"name twice":     `{"id":1,"method":"tools/call","params":{"name":"a","Name":"b"}}`,
+		"arguments":      `{"id":1,"method":"tools/call","params":{"name":"a","arguments":{},"arguments":{"order_id":1}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p, tr := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
+				t.Error("an ambiguous request reached the tools")
+			})
+			w := request(p, "POST", body)
+			if w.Code != 400 || len(tr.Errors) != 1 || tr.Errors[0] != "ambiguous request" {
+				t.Fatalf("status %d, errors %q", w.Code, tr.Errors)
+			}
+		})
+	}
+	// Tool arguments belong to the tool, so their field names are not checked.
+	p, tr := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{}`)
+	})
+	if w := request(p, "POST", `{"id":1,"method":"tools/call","params":{"name":"a","arguments":{"id":1,"ID":2,"Method":"x"}}}`); w.Code != 200 || len(tr.Errors) != 0 {
+		t.Fatalf("status %d, errors %q", w.Code, tr.Errors)
+	}
+}
