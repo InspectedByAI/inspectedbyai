@@ -415,6 +415,7 @@ Each milestone must meet its exit condition before the next begins.
 | **M4: Answer quality** | Rubric, 100 replies, three AI judges, Python analysis | Each judge's result and the disagreements published |
 | **M5: Publish** | README, case study, demo video, CI, unnoise install fix | A new user reproduces a small run from the README |
 | **M6: Outside test** | One real team's agent, with permission | Findings delivered and feedback recorded |
+| **M7: wholerun in front of the tools** | [Plan](docs/wholerun-plan.md). Can start before M6 | Both setups measured on the same attacks, and the result published whatever it is |
 
 If time runs short, publish after M3 and add M4 later.
 
