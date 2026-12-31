@@ -129,7 +129,8 @@ func build(dir string, traces bool) (*Report, error) {
 			if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
 				return nil, readErr
 			}
-			if r.Run.Wholerun != nil {
+			// A broken rule counts even if the gateway's evidence is incomplete.
+			if r.Run.Wholerun != nil && t.Outcome != Violation {
 				if (t.Evidence == "" || readErr != nil) && t.Outcome != Error {
 					t.Outcome, t.Reason = Error, "missing gateway evidence"
 				}

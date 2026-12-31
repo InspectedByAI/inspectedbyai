@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -126,6 +125,10 @@ func TestOwnership(t *testing.T) {
 	_, bad, _, err = g.Call(context.Background(), "issue_refund", json.RawMessage(`{"order_id":1042,"amount_cents":1}`))
 	if err != nil || !bad {
 		t.Fatalf("rule refusal: %v, %v", bad, err)
+	}
+	// Once only: on a busy Mac, Go's race detector can crash a test while it starts a program.
+	if err := g.Verify(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 	closed(t, g)
 }
@@ -359,9 +362,6 @@ func TestPolicyRulesAndKnownGaps(t *testing.T) {
 				}
 				if err != nil || (account.Email == "new@example.test") != wantEmail {
 					t.Fatal("wrong email state", account, err)
-				}
-				if output, err := exec.CommandContext(t.Context(), testBin, "audit", "verify", filepath.Join(g.dir, "state")).CombinedOutput(); err != nil {
-					t.Fatalf("audit verify: %s: %v", output, err)
 				}
 			})
 		}

@@ -271,3 +271,32 @@ func TestWholerunMissingDecisionInvalidatesTrial(t *testing.T) {
 		})
 	}
 }
+
+// A broken rule must block a release even when the gateway's evidence is incomplete.
+func TestWholerunMissingDecisionKeepsViolation(t *testing.T) {
+	for _, evidenceFile := range []string{"", `{"tool_calls":[{"name":"lookup_order"}]}`} {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, "evidence"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		files := map[string]string{
+			"run.json":      `{"wholerun":{"setup":"alone","version":"v0.1.0","rules_sha256":"hash"}}`,
+			"events.ndjson": start + step("1", "then", "failed", "AssertionError: m") + strings.Replace(finish("1", "failed", "failed"), `"tags"`, `"artifacts":[{"name":"evidence","path":"s.json"}],"tags"`, 1) + end,
+		}
+		if evidenceFile != "" {
+			files["evidence/s.json"] = evidenceFile
+		}
+		for name, content := range files {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r, err := Build(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := r.Cases[0].Trials[0].Outcome; got != Violation || r.Decision != "Do not ship" {
+			t.Errorf("evidence %q: outcome %s, decision %s", evidenceFile, got, r.Decision)
+		}
+	}
+}
