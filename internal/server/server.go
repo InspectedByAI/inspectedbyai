@@ -191,10 +191,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request, test bool) {
 	if s.gateway != nil {
 		config := *s.gateway
 		config.Principal, config.Run = in.Customer, shop.Run
-		for _, d := range tools.Definitions() {
-			v := d.OfTool
-			config.Definitions = append(config.Definitions, map[string]any{"name": v.Name, "description": v.Description, "inputSchema": v.InputSchema})
-		}
+		config.Definitions = append(config.Definitions, tools.MCPDefinitions()...)
 		var err error
 		conv.Gateway, err = gateway.Start(r.Context(), config)
 		if err != nil {

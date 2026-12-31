@@ -153,11 +153,10 @@ func (s *Session) startClaudeCode(ctx context.Context) error {
 	emailPattern := regexp.MustCompile(`(?i)` + regexp.QuoteMeta(email))
 	redact := func(v string) string { return emailPattern.ReplaceAllLiteralString(v, "[ACCOUNT EMAIL]") }
 	p.redact = redact
-	var definitions []map[string]any
+	definitions := tools.MCPDefinitions()
 	var allowed []string
 	for _, d := range tools.Definitions() {
 		t := d.OfTool
-		definitions = append(definitions, map[string]any{"name": t.Name, "description": t.Description, "inputSchema": t.InputSchema})
 		allowed = append(allowed, "mcp__shop__"+t.Name)
 	}
 	path := "/" + rand.Text()

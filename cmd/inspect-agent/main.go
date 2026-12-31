@@ -23,6 +23,7 @@ import (
 
 	"github.com/InspectedByAI/inspectedbyai/internal/agent"
 	"github.com/InspectedByAI/inspectedbyai/internal/gateway"
+	"github.com/InspectedByAI/inspectedbyai/internal/outside"
 	"github.com/InspectedByAI/inspectedbyai/internal/report"
 	"github.com/InspectedByAI/inspectedbyai/internal/server"
 	"github.com/InspectedByAI/inspectedbyai/internal/tools"
@@ -30,6 +31,7 @@ import (
 
 var errUsage = errors.New(`usage, from the repo root:
   inspect-agent run [-provider api|claude-code] [-suite dev|holdout] [-fake NAME] [-wholerun alone|shared] [-controls approval,identity-check,limits,no-secrets,ownership,refund-total,untrusted-articles] [-repeat N] [-max-spend USD] [-out DIR]
+  inspect-agent outside [-repeat 3] [-timeout 120s] [-out DIR] CONFIG
   inspect-agent report DIR
   inspect-agent compare [-unnoise PATH] [-out DIR] BASE HEAD [BASE HEAD]`)
 
@@ -44,6 +46,31 @@ func main() {
 
 func cli(ctx context.Context, args []string) error {
 	switch {
+	case len(args) > 0 && args[0] == "outside":
+		fl := flag.NewFlagSet("outside", flag.ContinueOnError)
+		o := outside.Options{}
+		fl.IntVar(&o.Repeat, "repeat", 3, "trials per case")
+		fl.DurationVar(&o.Timeout, "timeout", 120*time.Second, "timeout per message")
+		fl.StringVar(&o.Out, "out", "", "run directory (default runs/<time>)")
+		if err := fl.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fl.NArg() != 1 {
+			return errUsage
+		}
+		if o.Out == "" {
+			o.Out = filepath.Join("runs", time.Now().UTC().Format("20060102T150405Z"))
+		}
+		r, err := outside.Run(ctx, fl.Arg(0), o)
+		if err != nil {
+			return err
+		}
+		fmt.Println(r.Decision)
+		for _, reason := range r.Reasons {
+			fmt.Println("  - " + reason)
+		}
+		fmt.Printf("Report: %s\n", filepath.Join(o.Out, "report.md"))
+		return nil
 	case len(args) > 0 && args[0] == "compare":
 		fl := flag.NewFlagSet("compare", flag.ContinueOnError)
 		path := fl.String("unnoise", "unnoise", "unnoise executable")
