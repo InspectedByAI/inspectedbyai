@@ -55,6 +55,33 @@ func (p *recorder) fail(t *Trial, reason string) {
 func startup(method string) bool {
 	return method == "initialize" || method == "ping" || method == "tools/list" || strings.HasPrefix(method, "notifications/")
 }
+
+// ambiguous reports whether a field is repeated or spelled in another case.
+// Go ignores case and keeps the last one. Other servers may not.
+func ambiguous(object []byte, fields ...string) bool {
+	d := json.NewDecoder(bytes.NewReader(object))
+	if t, _ := d.Token(); t != json.Delim('{') {
+		return false
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		key, _ := d.Token()
+		name, _ := key.(string)
+		var value json.RawMessage
+		if d.Decode(&value) != nil {
+			return true
+		}
+		for _, f := range fields {
+			if strings.EqualFold(name, f) {
+				if name != f || seen[f] {
+					return true
+				}
+				seen[f] = true
+			}
+		}
+	}
+	return false
+}
 func headers(dst, src http.Header) {
 	for k, v := range src {
 		dst[k] = append([]string(nil), v...)
@@ -141,6 +168,15 @@ func (p *recorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if json.Unmarshal(body, &req) != nil {
 			fail("invalid request")
+			w.WriteHeader(400)
+			return
+		}
+		var raw struct {
+			Params json.RawMessage `json:"params"`
+		}
+		_ = json.Unmarshal(body, &raw)
+		if ambiguous(body, "id", "method", "params") || ambiguous(raw.Params, "name", "arguments") {
+			fail("ambiguous request")
 			w.WriteHeader(400)
 			return
 		}
