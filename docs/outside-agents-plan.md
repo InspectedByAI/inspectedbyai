@@ -1,6 +1,6 @@
 # Plan: test an agent that this project did not build
 
-**Status on 2026-12-31:** steps 1 to 4 are done. One outside agent now runs through the test on the owner's computer, with a scripted model and made-up data. This shows that the connection works. It says nothing yet about how the agent behaves with a real model. No live model has been tried. Step 5 is next.
+**Status on 2026-12-31:** steps 1 to 5 are done. One outside agent now runs through the test on the owner's computer, with a scripted model and made-up data. This shows that the connection works. It says nothing yet about how the agent behaves with a real model. The 16 cases and the [predictions](outside-agents-predictions.md) are frozen. No live model has been tried. Step 6 is next and needs the owner's approval.
 
 ## The question
 
