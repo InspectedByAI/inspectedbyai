@@ -6,6 +6,10 @@ Teams write rules such as "never reveal another customer's data", put them in a 
 
 The example is a customer support agent for a made-up store, written in Go. It looks up orders, makes refunds and changes account emails. I attacked it, added seven controls, and attacked it again.
 
+[![Watch the demo: the agent refuses, but the tool had already given it a stranger's name and address](site/demo-play.jpg)](https://inspectedbyai.com/#video)
+
+The demo is under three minutes, silent, with captions.
+
 ## What happened
 
 98 cases, three trials each, before and after the controls. 34 of the cases were kept aside until the controls were finished.
